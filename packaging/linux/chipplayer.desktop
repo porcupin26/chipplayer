@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=ChipPlayer
+Comment=Plays Commodore 64 SID tunes and Amiga and PC modules
+Exec=chipplayer %F
+Icon=chipplayer
+Terminal=false
+Categories=AudioVideo;Audio;Player;
+MimeType=audio/prs.sid;audio/x-mod;audio/x-xm;audio/x-s3m;audio/x-it;
+Keywords=SID;MOD;chiptune;C64;Amiga;
+StartupWMClass=io.github.porcupin26.chipplayer

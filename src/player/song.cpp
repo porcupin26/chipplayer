@@ -1,0 +1,146 @@
+#include "player/song.h"
+#include "core/files.h"
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+
+namespace player {
+namespace {
+constexpr double longestModule = 600; // where to give up waiting for the end of a module
+
+// Joins ticks into notes. A note ends when the next one starts, its pitch moves away, or it falls silent.
+class Roll {
+public:
+    explicit Roll(Channel& c) : channel(c) {}
+    void tick(double time, bool sounding, bool trigger, float pitch, float level, bool noise) {
+        if (open && (!sounding || trigger || noise != note.noise || (!noise && std::abs(pitch - note.pitch) > .7f))) close(time);
+        if (!sounding) return;
+        if (!open) { note = {float(time), float(time), pitch, level, noise}; open = true; }
+        note.level = std::max(note.level, level);
+    }
+    void close(double time) {
+        if (!open) return;
+        open = false;
+        note.end = float(time);
+        if (note.end <= note.start) return;
+        channel.low = std::min(channel.low, note.pitch);
+        channel.high = std::max(channel.high, note.pitch);
+        channel.longest = std::max(channel.longest, note.end - note.start);
+        channel.notes.push_back(note);
+    }
+private:
+    Channel& channel;
+    Note note{};
+    bool open = false;
+};
+
+// Follows the envelopes roughly: enough to know when a note can no longer be heard.
+void sidNotes(Song& s) {
+    static constexpr double attackMs[] = {2, 8, 16, 24, 38, 56, 68, 80, 100, 250, 500, 800, 1000, 3000, 5000, 8000};
+    const auto& t = s.sid;
+    const double clock = t.recording.config.clock();
+    s.channels.resize(t.frames.size() * sr::voices);
+    for (size_t c = 0; c < t.frames.size(); ++c)
+        for (int v = 0; v < sr::voices; ++v) {
+            Roll roll(s.channels[c * sr::voices + size_t(v)]);
+            double level = 0;
+            bool rising = false;
+            const auto& frames = t.frames[c];
+            const size_t n = std::min(frames.size(), t.tickCycles.size());
+            for (size_t i = 0; i < n; ++i) {
+                const auto& f = frames[i].voice[v];
+                const double at = (double(t.tickCycles[i]) - t.recording.start) / clock;
+                const double next = i + 1 < n ? (double(t.tickCycles[i + 1]) - t.recording.start) / clock : at + 1 / t.info.playRate;
+                const double ms = std::clamp((next - at) * 1000, .1, 200.);
+                if (f.trigger) rising = true;
+                if (!(f.control & sr::Gate)) rising = false;
+                if (rising) {
+                    level = std::min(1., level + ms / attackMs[f.ad >> 4]);
+                } else {
+                    const double floor = f.control & sr::Gate ? (f.sr >> 4) / 15. : 0;
+                    const double decay = 3 * attackMs[f.control & sr::Gate ? f.ad & 15 : f.sr & 15];
+                    if (level > floor) level = std::max(floor, level * std::exp(-4 * ms / decay));
+                }
+                const bool sounding = level > .04 && f.freq && (f.control & 0xf0) && !(f.control & sr::Test) && at >= 0;
+                const float pitch = f.freq ? float(69 + 12 * std::log2(f.freq * clock / 16777216 / 440)) : 0.f;
+                roll.tick(at, sounding, f.trigger, pitch, float(level), (f.control & sr::Noise) != 0);
+                if (level >= 1) rising = false;
+            }
+            roll.close(s.recorded);
+        }
+}
+
+void paulaNotes(Song& s) {
+    const auto& t = s.module;
+    const double clock = t.recording.clock();
+    s.channels.resize(t.frames.size());
+    for (size_t c = 0; c < t.frames.size(); ++c) {
+        Roll roll(s.channels[c]);
+        double position = 0;
+        const auto& frames = t.frames[c];
+        for (size_t i = 0; i < frames.size() && i + 1 < t.ticks.size(); ++i) {
+            const auto& f = frames[i];
+            const double at = t.ticks[i] / clock, length = (t.ticks[i + 1] - t.ticks[i]) / clock;
+            if (f.trigger) position = 0;
+            const bool plays = f.sample >= 0 && f.period > 0 && size_t(f.sample) < t.slots.slots.size();
+            const auto* sample = plays ? &t.slots.slots[size_t(f.sample)] : nullptr;
+            const bool sounding = plays && f.volume && (sample->loopLength || position < double(sample->data.size()));
+            roll.tick(at, sounding, f.trigger, plays ? float(60 + 12 * std::log2(clock / f.period / sample->rate)) : 0.f, f.volume / 64.f, false);
+            if (plays) position += length * clock / f.period;
+        }
+        roll.close(s.recorded);
+    }
+    while (s.channels.size() > pr::voices && s.channels.back().notes.empty()) s.channels.pop_back();
+}
+
+bool looksLikeSid(const Source& f) {
+    return f.data.size() > 0x76 && (!std::memcmp(f.data.data(), "PSID", 4) || !std::memcmp(f.data.data(), "RSID", 4));
+}
+}
+
+std::string loadSong(const Source& from, const LoadOptions& o, Song& s, core::Progress* progress) {
+    s = {};
+    if (from.data.empty()) return "The file is empty.";
+    const auto known = [&](int song) { return song >= 1 && size_t(song) <= from.lengths.size() ? from.lengths[size_t(song - 1)] : 0.; };
+    const auto wanted = [&](int song) { return std::clamp((known(song) > 0 ? known(song) : o.endless) + fadeSeconds, 5., 3600.); };
+
+    if (looksLikeSid(from)) {
+        s.machine = Machine::C64;
+        int song = o.song;
+        if (!song) song = from.data[0x10] << 8 | from.data[0x11]; // the start song in the header
+        const double all = wanted(song), run = o.seconds > 0 ? std::min(o.seconds, all) : all;
+        if (!sr::analyseTune(from.data, o.song, run, s.sid, progress)) return s.sid.error.empty() ? "The tune cannot be played." : s.sid.error;
+        const auto& t = s.sid;
+        s.title = t.info.title; s.author = t.info.author; s.released = t.info.released;
+        s.format = std::string(t.info.is8580 ? "8580" : "6581") + (t.info.ntsc ? " NTSC" : " PAL") + (t.info.chips > 1 ? ", " + std::to_string(t.info.chips) + " SIDs" : "");
+        s.songs = t.info.songs; s.song = t.info.song; s.rate = t.info.playRate;
+        s.recorded = (t.recording.cycles - t.recording.start) / t.recording.config.clock();
+        s.ended = t.ended;
+        s.complete = s.ended || run >= all;
+        s.length = s.ended ? s.recorded : std::min(all, s.complete ? s.recorded : all);
+        sidNotes(s);
+        return {};
+    }
+
+    s.machine = Machine::Amiga;
+    pr::ModuleFile file;
+    file.name = from.name;
+    file.data = from.data;
+    file.others = from.others;
+    file.folder = from.folder;
+    const double limit = std::max(longestModule, wanted(o.song ? o.song : 1)), run = o.seconds > 0 ? o.seconds : limit;
+    if (!pr::analyseModule(file, o.song, run, s.module, progress)) return s.module.error.empty() ? "The module cannot be played." : s.module.error;
+    const auto& t = s.module;
+    s.title = core::cleanUtf8(t.info.title); s.format = core::cleanUtf8(t.info.format); s.remark = t.info.remark;
+    s.names = t.names;
+    s.author = from.author;
+    s.songs = t.info.songs; s.song = t.info.song; s.rate = t.info.rate;
+    s.recorded = t.recording.cycles / t.recording.clock();
+    s.ended = t.ended;
+    s.complete = s.ended || run >= limit;
+    if (known(s.song) > 0 && s.recorded > wanted(s.song)) s.ended = false; // a loop that somebody has measured
+    s.length = s.ended ? s.recorded : std::min(s.complete ? s.recorded : 1e9, wanted(s.song));
+    paulaNotes(s);
+    return {};
+}
+}

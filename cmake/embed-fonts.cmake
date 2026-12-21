@@ -1,0 +1,12 @@
+# Writes the font subsets as C++ arrays. Plain CMake, so cross builds need no extra tool.
+set(text "#include \"ui/canvas.h\"\nnamespace ui {\n")
+set(table "")
+foreach(name DejaVuSansCondensed DejaVuSansCondensed-Bold DejaVuSansMono-Bold)
+  file(READ "${DIR}/${name}-subset.ttf" hex HEX)
+  string(REGEX REPLACE "([0-9a-f][0-9a-f])" "0x\\1," bytes "${hex}")
+  string(MAKE_C_IDENTIFIER "${name}" id)
+  string(APPEND text "static const unsigned char ${id}[] = {${bytes}};\n")
+  string(APPEND table "${id}, ")
+endforeach()
+string(APPEND text "const unsigned char* const fontData[3] = {${table}};\n}\n")
+file(WRITE "${OUT}" "${text}")

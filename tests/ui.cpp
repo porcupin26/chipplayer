@@ -1,0 +1,114 @@
+// Drives the interface without a window. With arguments it plays a file and writes pictures:
+//   test-ui <file> <seconds> <width> <height> <scale> <touch 0|1> <player|local|server|info> <out.ppm>
+#include "check.h"
+#include "tunes.h"
+#include "ui/app.h"
+#include <algorithm>
+#include <chrono>
+#include <tuple>
+#include <cstring>
+#include <fstream>
+#include <thread>
+
+namespace {
+struct Desk final : ui::Platform {
+    int asked = 0;
+    void openFiles() override { ++asked; }
+    void typing(bool, ui::Rect, Text) override {}
+    std::string clipboard() override { return "tunes.example.org/"; }
+    void playing(bool, const std::string&) override {}
+};
+void write(const ui::Canvas& c, const char* path) {
+    std::ofstream f(path, std::ios::binary);
+    f << "P6\n" << c.width() << " " << c.height() << "\n255\n";
+    for (int i = 0; i < c.width() * c.height(); ++i) { const uint32_t p = c.pixels()[i]; const char rgb[] = {char(p >> 16), char(p >> 8), char(p)}; f.write(rgb, 3); }
+}
+size_t colours(const ui::Canvas& c) {
+    std::vector<uint32_t> all(c.pixels(), c.pixels() + size_t(c.width()) * size_t(c.height()));
+    std::sort(all.begin(), all.end());
+    return size_t(std::unique(all.begin(), all.end()) - all.begin());
+}
+double now() { return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
+template <class F> bool wait(ui::App& app, F&& until, double seconds = 30) {
+    for (const double end = now() + seconds; now() < end;) {
+        app.tick(now());
+        if (until()) return true;
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+    return false;
+}
+}
+
+int main(int argc, char** argv) {
+    namespace fs = std::filesystem;
+    const auto folder = fs::temp_directory_path() / ("chipplayer-test-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    fs::create_directories(folder / "sub");
+    Desk desk;
+    player::Player player;
+    player.prepare(48000);
+    std::vector<float> out(960);
+    if (argc == 9) {
+        {
+            ui::App app(desk, player, folder / "settings.json", {}, std::atoi(argv[6]));
+            app.resize(std::atoi(argv[3]), std::atoi(argv[4]), std::atof(argv[5]));
+            const std::string what = argv[7];
+            app.open({core::pathFromUtf8(argv[1])});
+            wait(app, [&] { return player.current() && player.current()->complete; });
+            if (what == "local") { app.show(ui::App::Tab::Local); app.open({fs::absolute(argv[1]).parent_path()}); }
+            else if (what == "server") app.show(ui::App::Tab::Server);
+            else if (what == "info") app.show(ui::App::Tab::Info);
+            else app.showPlayer();
+            player.seek(std::max(0., std::atof(argv[2]) - .2));
+            for (int i = 0; i < 20; ++i) player.render(out.data(), 480);
+            app.tick(now());
+            const double t = now();
+            for (int i = 0; i < 20; ++i) app.paint();
+            std::printf("%.1f ms per picture, message: %s\n", (now() - t) * 50, app.status().c_str());
+            write(app.paint(), argv[8]);
+        }
+        fs::remove_all(folder);
+        return 0;
+    }
+
+    const auto mod = tunes::module();
+    const auto sid = tunes::sid();
+    CHECK(core::writeFile(folder / "test one.mod", mod.data(), mod.size()));
+    CHECK(core::writeFile(folder / "Two.sid", sid.data(), sid.size()));
+    CHECK(core::writeFile(folder / "notes.txt", "no", 2));
+    {
+        ui::App app(desk, player, folder / "settings.json");
+        app.open({folder});
+        app.resize(1320, 850, 1);
+        app.paint();
+        CHECK(app.rows() == 4); // "..", sub and two tunes
+        app.choose(3);
+        CHECK(wait(app, [&] { return player.current() && player.current()->machine == player::Machine::C64; }));
+        CHECK(player.playing());
+        for (const auto& [w, h, scale] : {std::tuple{1320, 850, 1.}, {2640, 1700, 2.}, {1080, 2340, 2.6}, {2340, 1080, 2.6}, {500, 500, 1.}, {340, 340, 1.}}) {
+            app.resize(w, h, scale);
+            for (auto t : {ui::App::Tab::Local, ui::App::Tab::Server, ui::App::Tab::Info}) {
+                for (bool list : {true, false}) {
+                    app.show(t);
+                    if (!list) app.showPlayer();
+                    player.render(out.data(), 480);
+                    app.tick(now());
+                    CHECK(colours(app.paint()) > 50);
+                    // Pressing anywhere does no harm.
+                    for (double y = 3; y < h; y += 17 * scale) for (double x = 3; x < w; x += w / 11.) { app.mouseDown(x, y); app.mouseMove(x + 1, y + 1); app.mouseUp(); app.tick(now()); }
+                }
+            }
+        }
+        CHECK(desk.asked > 0);
+        app.key(ui::Key::Escape);
+        app.open({folder / "test one.mod", folder / "Two.sid"});
+        CHECK(wait(app, [&] { return player.current() && player.current()->machine == player::Machine::Amiga; }));
+        app.key(ui::Key::Next);
+        CHECK(wait(app, [&] { return player.current() && player.current()->machine == player::Machine::C64; }));
+        app.open({folder / "notes.txt"});
+        CHECK(wait(app, [&] { return !app.status().empty(); }));
+    }
+    CHECK(fs::exists(folder / "settings.json"));
+    fs::remove_all(folder);
+    std::printf(failures ? "%d failed\n" : "all good\n", failures);
+    return failures != 0;
+}

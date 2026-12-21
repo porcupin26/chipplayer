@@ -1,0 +1,120 @@
+// Plays songs. The sound card asks for samples on its own thread; everything else is called by the interface.
+#pragma once
+#include "amiga/chip.h"
+#include "player/song.h"
+#include "sid/chip.h"
+#include <array>
+#include <atomic>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <thread>
+#include <utility>
+#include <vector>
+
+namespace player {
+
+enum class SidModel { Auto, Mos6581, Mos8580 };
+
+struct Settings {
+    double volume = .8;                 // 0..1
+    double width = .6;                  // of the Amiga's hard left and right
+    SidModel sid = SidModel::Auto;
+    pr::Model amiga = pr::Model::A500;
+    double endless = 180;               // seconds for tunes that never end
+};
+
+// What the chips are doing at this moment.
+struct View {
+    static constexpr int scopeSize = 512;
+    std::array<std::array<uint8_t, sr::registerCount>, 3> regs{};
+    std::array<std::array<uint8_t, sr::voices>, 3> envelope{};
+    struct Port { bool active = false; int volume = 0, slot = -1; float period = 0, position = 0, pan = 0; };
+    std::array<Port, pr::maxChannels> ports{};
+    bool led = false, is8580 = false;
+    bool stereo = false;                // the two traces differ
+    float peak[2]{};
+    float scope[2][scopeSize]{};
+    double position = 0;                // seconds
+};
+
+class Player {
+public:
+    Player();
+    ~Player();
+    void prepare(double sampleRate);
+
+    void open(std::shared_ptr<const Source>, int song = 0); // starts reading; the present song stops
+    bool poll();                                            // true when a song or an error has arrived
+    bool loading() const { return busy && !song; }
+    float progress() const { return state.done; }
+    std::string takeError() { return std::exchange(error, {}); }
+    std::shared_ptr<const Song> current() const { return song; }
+    const std::shared_ptr<const Source>& source() const { return file; }
+
+    void play(bool);
+    bool playing() const { return running; }
+    bool finished() const { return over; }                  // it has come to its end
+    void seek(double seconds);
+    double position() const { return place; }
+    void mute(int channel, bool);
+    bool muted(int channel) const { return silent[size_t(channel)]; }
+    void apply(const Settings&);
+    const Settings& settings() const { return set; }
+    void view(View&) const;
+
+    void render(float* interleaved, int frames);            // on the sound thread
+
+private:
+    double rate = 48000;
+    std::shared_ptr<const Source> file;
+    std::shared_ptr<const Song> song;                       // the interface's copy
+
+    std::thread worker;
+    core::Progress state;
+    std::mutex handover;
+    std::shared_ptr<Song> arrived;
+    std::string failed;
+    std::atomic<bool> busy{false};
+    std::string error;
+    void stopWorker();
+
+    // The rest belongs to whoever holds the lock.
+    mutable std::mutex lock;
+    std::shared_ptr<const Song> now;
+    std::vector<std::shared_ptr<const Song>> kept;          // the chips may still read their samples
+    Settings set;
+    std::atomic<bool> running{false}, over{false};
+    std::atomic<double> place{0};
+    std::array<std::atomic<bool>, pr::maxChannels> silent{};
+    float gain = 0;
+
+    std::array<std::unique_ptr<sr::Chip>, 3> sids;
+    std::array<std::array<uint8_t, sr::registerCount>, 3> regs{};
+    size_t next = 0;
+    uint32_t cycle = 0;
+    void sidWrite(int chip, int reg, uint8_t value);
+    void sidChannel(int chip, int voice);
+    void sidSeek(uint32_t target);
+    int sidRender(float* left, float* right, int samples);  // null pointers: only the time passes
+    sr::ChipConfig sidConfig() const;
+
+    std::vector<pr::Paula> paulas;
+    pr::Output output;
+    double clocks = 0;
+    std::array<uint32_t, pr::maxChannels> pans{};
+    struct Started { int slot = -1; const pr::Sample* sample = nullptr; };
+    std::array<Started, pr::maxChannels> started{};
+    void paulaPlace(int channel);
+    void paulaEvent(size_t index);
+    void paulaSeek(double target);
+    void paulaRender(float* left, float* right, int samples);
+
+    void restart(double seconds);
+    std::vector<float> mix[2];
+    std::vector<int16_t> scratch;
+    std::array<std::vector<float>, 2> scope;
+    size_t head = 0;
+    float peak[2]{};
+};
+}

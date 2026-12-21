@@ -1,0 +1,188 @@
+// The whole interface: layout, drawing and input, with nothing specific to a window system. It takes the look of the
+// machine whose tune is playing: SidReaper's panel for the C64, PaulaReaper's for the Amiga.
+#pragma once
+#include "core/files.h"
+#include "net/server.h"
+#include "player/player.h"
+#include "ui/canvas.h"
+#include <functional>
+#include <string>
+#include <vector>
+
+namespace ui {
+
+struct Theme {
+    uint32_t back, panelTop, panelBottom, groove, edge, pit;        // the case
+    uint32_t cream, muted, dim;                                     // printing on it
+    uint32_t screen, border, text, bright, dark;                    // the computer's own screen
+    uint32_t voice[4];
+    int voices;
+    uint32_t left, right, accent;                                   // the scope's two traces, and other things
+};
+
+// What the interface needs from the system around it.
+class Platform {
+public:
+    virtual ~Platform() = default;
+    virtual void openFiles() = 0;                       // asks for files and gives them to App::open
+    enum class Text { Words, Exact, Secret };           // Exact is for addresses, which no keyboard should improve
+    virtual void typing(bool on, Rect field, Text) = 0; // shows or hides the keyboard on a screen; pixels
+    virtual std::string clipboard() = 0;
+    virtual void playing(bool on, const std::string& title) = 0;
+};
+
+enum class Key { Enter, Escape, Backspace, Space, Left, Right, Up, Down, PageUp, PageDown, Next, Previous, Paste, SelectAll, Tab };
+
+class App {
+public:
+    // `library` is a folder of the player's own, for systems whose files are not simply there to be read. Usually empty.
+    App(Platform&, player::Player&, const std::filesystem::path& settingsFile, const std::filesystem::path& library = {}, bool touch = false);
+    ~App();
+
+    void resize(int pixelWidth, int pixelHeight, double displayScale);
+    bool tick(double now);              // seconds; true when paint() has something new
+    const Canvas& paint();
+    bool animated() const { return moving; }
+
+    // Positions are in pixels.
+    void mouseDown(double x, double y);
+    void mouseMove(double x, double y);
+    void mouseUp();
+    void wheel(double x, double y, double notches);
+    void key(Key);
+    void type(const std::string& utf8);
+    bool wantsText() const { return focus != Field::None; }
+    void open(const std::vector<std::filesystem::path>&);
+    bool back();                        // Android's button; false when there is nowhere to go back to
+    void pause() { if (player.playing()) toggle(); }
+    void save();
+    void say(const std::string&);
+
+    enum class Tab { Local, Server, Info };
+    enum class Field { None, Address, Token, Search };
+    // For the tests
+    void show(Tab t) { tab = t; page = Page::Tunes; listScroll = 0; dirty = true; }
+    void showPlayer() { page = Page::Player; dirty = true; }
+    void connect(const std::string& address, const std::string& token);
+    int rows() const { return int(items.size()); }
+    void choose(int row);
+    bool idle() const { return !server.listing() && !server.fetching() && !player.loading(); }
+    const std::string& status() const { return message; }
+
+private:
+    enum class Page { Player, Tunes };
+    enum class Shape { Wide, Tall, Short };     // a desk, a phone upright, a phone on its side
+    struct Item { std::string name, detail; bool folder = false; std::filesystem::path path; net::Entry entry; bool more = false; };
+    struct Button { Rect area; std::function<void()> action; };
+    struct Slider { Rect area; std::function<void(double x, double y)> move; };
+
+    Platform& platform;
+    player::Player& player;
+    net::Server server;
+    std::filesystem::path settingsFile, library;
+    bool touchScreen;
+
+    Canvas base, screen;
+    Shape shape = Shape::Wide;
+    double W = 1320, H = 850, unit = 1, time = 0;
+    bool dirty = true, moving = false;
+    Page page = Page::Tunes;
+    Rect header, scopeBox, statusBox, browser, tabs, voicesArea, chipArea, rollArea, transport;
+
+    std::vector<Button> buttons;
+    std::vector<Slider> sliders;
+    bool dragging = false;
+    Slider held;                                // the one being dragged; repainting makes new ones
+    bool pressed = false, dragList = false, travelled = false;
+    Point down{0, 0}, last{0, 0};
+    double lastTime = 0, speed = 0;
+
+    // The tunes
+    Tab tab = Tab::Local;
+    std::vector<Item> items;                    // of the folder or the answer on show
+    std::vector<Item> queue;                    // where the present tune came from
+    int at = -1;
+    std::filesystem::path folder;
+    std::string serverPath, serverQuery, serverMore, token, secret;
+    std::vector<std::string> serverBack;
+    net::ServerInfo info;
+    bool connected = false, setup = false, removing = false;
+    double listScroll = 0;
+    Rect listArea;
+    double rowHeight = 19, listHeight = 0;
+    Field focus = Field::None;
+    std::string address, search;
+    bool fresh = false;                         // typing replaces the text
+    std::string message;
+    double messageUntil = 0;
+
+    player::Settings settings;
+    bool repeat = false;
+    int skipped = 0;                            // tunes in a row that could not be played
+    player::View view;
+    std::shared_ptr<const player::Song> shown;
+    bool wasPlaying = false;
+
+    const Theme& theme() const;
+    bool c64() const;
+    void layout();
+    void touchUp() { dirty = true; }
+
+    // Browsing and playing
+    void loadSettings();
+    void refresh();
+    void listLocal(const std::filesystem::path&);
+    void listServer(const std::string& path);
+    void doSearch();
+    void takeListing(const net::Listing&);
+    void playItem(int index);
+    void step(int by);
+    void changeSong(int by);
+    void toggle();
+    void changed();                             // of the settings
+    void setFocus(Field);
+    std::string* fieldText();
+
+    // Drawing: what stays goes to `base`, what moves is painted over it each time.
+    void drawBase(Canvas&);
+    void drawLive(Canvas&);
+    void drawHeader(Canvas&);
+    void drawScope(Canvas&);
+    void drawStatus(Canvas&);
+    void drawBrowser(Canvas&);
+    void drawList(Canvas&, Rect in);
+    void drawInfo(Canvas&, Rect in);
+    void drawServerSetup(Canvas&, Rect in);
+    double drawField(Canvas&, Rect, Field, const std::string& hint);
+    void drawTransport(Canvas&);
+    void drawTransportLive(Canvas&);
+    void drawRoll(Canvas&);
+    void drawChip(Canvas&, bool live);
+    void drawSidChip(Canvas&, bool live);
+    void drawPaulaChip(Canvas&, bool live);
+    int channels() const;
+    Rect cell(int channel, bool& large) const;
+    void drawVoice(Canvas&, int channel, bool live);
+    void drawSidVoice(Canvas&, Rect, int channel, bool live);
+    void drawPaulaVoice(Canvas&, Rect, int channel, bool live);
+    void drawSmallVoice(Canvas&, Rect, int channel, bool live);
+    void drawSidWave(Canvas&, Rect, int channel);
+    void drawSample(Canvas&, Rect, int slot, Color);
+    void drawSampleWave(Canvas&, Rect, int channel, Color);
+    void drawEnvelope(Canvas&, Rect, int ad, int sr, int level, Color);
+    std::string noteOf(int channel) const;
+    double levelOf(int channel) const;
+
+    void panel(Canvas&, Rect, const std::string& title = "", Color = 0xffffff);
+    void button(Canvas&, Rect, const std::string& label, std::function<void()>, bool active = false, Color = 0x94d995);
+    void screenButton(Canvas&, Rect, const std::string& label, std::function<void()>, bool active = false);
+    void lamp(Canvas&, Rect, const std::string& label, bool on, Color);
+    void segments(Canvas&, Rect, const std::vector<std::string>&, int chosen, Color, std::function<void(int)>);
+    void knob(Canvas&, double cx, double cy, double radius, double value, double zero, Color, const std::string& label, const std::string& text);
+    void rainbow(Canvas&, double x, double y, double size);
+    void ball(Canvas&, double x, double y, double radius);
+};
+
+std::string clockText(double seconds);
+std::string noteName(double midi);
+}

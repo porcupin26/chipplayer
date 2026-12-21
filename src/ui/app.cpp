@@ -1,0 +1,536 @@
+#include "ui/app.h"
+#include "core/json.h"
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+
+namespace ui {
+namespace fs = std::filesystem;
+namespace {
+// Warm case colours around screens in the C64's own palette
+constexpr Theme breadbin{0x1c1916, 0x35302a, 0x2a2621, 0x14110f, 0x4a443b, 0x17130f, 0xeee4cc, 0xa89c84, 0x6f6655,
+                         0x2b2068, 0x6c5eb5, 0xb3a9f2, 0xe9e5ff, 0x1c1450, {0xe58a7c, 0x94d995, 0x74c8cf, 0xd5dc86}, 3, 0x9ae29b, 0xf0a8dc, 0xd5dc86};
+// The grey case of the computer around screens in the colours of its Workbench
+constexpr Theme workbench{0x1b1c1f, 0x3a3b3f, 0x2d2e32, 0x131417, 0x505258, 0x17181b, 0xf0efe8, 0xa9a9a6, 0x6c6d70,
+                          0x0055aa, 0x9cc0e8, 0xc4daf4, 0xffffff, 0x003f80, {0xf07a68, 0x8ed68a, 0xe8cf62, 0x70c8e0}, 4, 0xffffff, 0xffa040, 0xff9a3c};
+constexpr double deskW = 1320, deskH = 850;
+}
+
+App::App(Platform& p, player::Player& pl, const fs::path& file, const fs::path& own, bool touch)
+    : platform(p), player(pl), settingsFile(file), library(own), touchScreen(touch) {
+    folder = library.empty() ? core::homeFolder() : library;
+    loadSettings();
+    player.apply(settings);
+    rowHeight = touchScreen ? 36 : 19;
+    if (!library.empty()) { std::error_code ec; fs::create_directories(library, ec); }
+    listLocal(folder);
+    if (!address.empty()) { server.configure(address, secret); server.connect(); } else setup = true;
+}
+App::~App() { save(); }
+
+const Theme& App::theme() const { return c64() ? breadbin : workbench; }
+bool App::c64() const { return !shown || shown->machine == player::Machine::C64; }
+
+// --- settings ------------------------------------------------------------------------------
+
+void App::loadSettings() {
+    const auto data = core::readFile(settingsFile, 1 << 20);
+    core::Json j;
+    if (data.empty() || !core::Json::parse(std::string(data.begin(), data.end()), j)) return;
+    settings.volume = std::clamp(j["volume"].num(settings.volume), 0., 1.);
+    settings.width = std::clamp(j["width"].num(settings.width), 0., 1.);
+    settings.sid = player::SidModel(int(std::clamp(j["sidModel"].num(0), 0., 2.)));
+    settings.amiga = pr::Model(int(std::clamp(j["amigaModel"].num(0), 0., 2.)));
+    settings.endless = std::clamp(j["endlessSeconds"].num(settings.endless), 30., 1800.);
+    repeat = j["repeat"].truth();
+    address = net::normalBase(j["server"].text());
+    secret = token = j["serverToken"].text();
+    const auto path = core::pathFromUtf8(j["folder"].text());
+    std::error_code ec;
+    if (library.empty() && !path.empty() && fs::is_directory(path, ec)) folder = path;
+}
+void App::save() {
+    auto j = core::Json::object();
+    j.set("volume", settings.volume).set("width", settings.width).set("sidModel", int(settings.sid)).set("amigaModel", int(settings.amiga));
+    j.set("endlessSeconds", settings.endless).set("repeat", repeat).set("server", server.address()).set("serverToken", server.address().empty() ? "" : secret);
+    if (library.empty()) j.set("folder", core::toUtf8(folder));
+    const auto text = j.dump();
+    if (!core::writeFile(settingsFile, text.data(), text.size())) return;
+    std::error_code ec; // the token is nobody else's business
+    fs::permissions(settingsFile, fs::perms::owner_read | fs::perms::owner_write, ec);
+}
+void App::changed() { player.apply(settings); touchUp(); }
+
+void App::say(const std::string& text) {
+    message = text;
+    messageUntil = time + 6;
+    touchUp();
+}
+
+// --- layout ----------------------------------------------------------------------------------
+
+void App::resize(int w, int h, double display) {
+    display = std::max(.25, display);
+    const double fit = std::min(w / display / deskW, h / display / deskH);
+    unit = display * (fit >= .78 ? fit : touchScreen ? 1.08 : 1);
+    W = w / unit;
+    H = h / unit;
+    shape = fit >= .78 ? Shape::Wide : W > H ? Shape::Short : Shape::Tall;
+    base.resize(w, h, unit);
+    screen.resize(w, h, unit);
+    touchUp();
+}
+
+void App::layout() {
+    header = scopeBox = statusBox = browser = tabs = voicesArea = chipArea = rollArea = transport = {};
+    if (shape == Shape::Wide) {
+        header = {0, 0, W, 64};
+        statusBox = {W - 238, 8, 226, 50};
+        scopeBox = {W - 494, 8, 250, 50};
+        browser = {12, 72, 300, H - 84};
+        const double x = 320, w = W - 332, bottom = H - 12;
+        transport = {x, bottom - 54, w, 54};
+        const double voices = c64() ? 372 : 434, chip = c64() ? 150 : 88;
+        voicesArea = {x, 72, w, voices};
+        chipArea = {x, 72 + voices + 6, w, chip};
+        const double y = chipArea.bottom() + 6;
+        rollArea = {x, y, w, transport.y - 6 - y};
+        return;
+    }
+    const double m = 8;
+    if (shape == Shape::Tall) {
+        header = {0, 0, W, 50};
+        tabs = {m, 56, W - 2 * m, 30};
+        transport = {m, H - 98, W - 2 * m, 92};
+        const Rect in{m, 92, W - 2 * m, transport.y - 98};
+        if (page == Page::Tunes) { browser = in; return; }
+        const double half = (in.w - 6) / 2;
+        scopeBox = {in.x, in.y, half, 50};
+        statusBox = {in.x + half + 6, in.y, half, 50};
+        const double left = in.h - 56, chip = left > 420 ? 84 : 0, roll = std::clamp(left * .3, 70., 260.);
+        rollArea = {in.x, in.bottom() - roll, in.w, roll};
+        if (chip > 0) chipArea = {in.x, rollArea.y - 6 - chip, in.w, chip};
+        const double end = (chip > 0 ? chipArea.y : rollArea.y) - 6;
+        voicesArea = {in.x, in.y + 56, in.w, end - in.y - 56};
+        return;
+    }
+    header = {0, 0, W, 40};
+    tabs = {W - 208, 6, 200, 28};
+    transport = {m, H - 52, W - 2 * m, 46};
+    const Rect in{m, 46, W - 2 * m, transport.y - 52};
+    if (page == Page::Tunes) { browser = in; return; }
+    const double half = (in.w - 6) / 2;
+    voicesArea = {in.x, in.y, half, in.h};
+    const double x = in.x + half + 6, q = (half - 6) / 2;
+    scopeBox = {x, in.y, q, 50};
+    statusBox = {x + q + 6, in.y, q, 50};
+    rollArea = {x, in.y + 56, half, in.h - 56};
+}
+
+// --- time --------------------------------------------------------------------------------------
+
+bool App::tick(double now) {
+    const double passed = std::clamp(now - time, 0., .1);
+    time = now;
+    net::Server::Event e;
+    while (server.poll(e)) {
+        switch (e.type) {
+        case net::Server::Event::Connected:
+            info = e.info;
+            connected = true;
+            setup = false;
+            save();
+            listServer("");
+            break;
+        case net::Server::Event::Listed: takeListing(e.listing); break;
+        case net::Server::Event::Fetched: player.open(e.source); break;
+        case net::Server::Event::ListFailed: if (!connected) setup = true; say(e.error); break;
+        case net::Server::Event::FetchFailed: say(e.error); break;
+        }
+        touchUp();
+        e = {};
+    }
+    if (player.poll()) {
+        const auto error = player.takeError();
+        if (!error.empty()) {
+            say(error);
+            if (player.current()) {} // the start plays, the rest does not come
+            else if (++skipped < int(queue.size()) && skipped < 20 && wasPlaying) step(1);
+        } else {
+            skipped = 0;
+            wasPlaying = true;
+        }
+        touchUp();
+    }
+    if (shown != player.current()) {
+        const bool other = !shown || !player.current() || shown->title != player.current()->title;
+        shown = player.current();
+        if (shown && other) platform.playing(player.playing(), shown->title);
+        touchUp();
+    }
+    if (player.finished() && shown && shown->complete) {
+        if (repeat) { player.seek(0); player.play(true); }
+        else if (at >= 0 && at + 1 < int(queue.size())) step(1);
+        else if (wasPlaying) { wasPlaying = false; platform.playing(false, shown->title); touchUp(); }
+    }
+    if (!message.empty() && now > messageUntil) { message.clear(); touchUp(); }
+
+    // A list goes on for a while when it was thrown.
+    if (!pressed && std::abs(speed) > 8) {
+        listScroll += speed * passed;
+        speed *= std::exp(-passed * 3.2);
+        touchUp();
+    } else if (!pressed) speed = 0;
+
+    moving = player.playing() || player.loading() || server.listing() || server.fetching() || speed != 0;
+    return moving || dirty;
+}
+
+// --- tunes -------------------------------------------------------------------------------------------
+
+void App::refresh() {
+    items.clear();
+    listScroll = 0;
+    removing = false;
+    if (tab == Tab::Local) listLocal(folder);
+    else if (tab == Tab::Server && connected) { if (serverQuery.empty()) listServer(serverPath); else server.search(serverQuery); }
+    touchUp();
+}
+
+void App::listLocal(const fs::path& where) {
+    std::vector<core::FileEntry> found;
+    if (!core::listFolder(where, found)) {
+        say("Could not open " + core::toUtf8(where));
+        if (where != core::homeFolder() && library.empty()) listLocal(core::homeFolder());
+        return;
+    }
+    folder = where;
+    items.clear();
+    listScroll = speed = 0;
+    const auto up = where.parent_path();
+    if (!up.empty() && up != where && where != library) { Item i; i.name = ".."; i.folder = true; i.path = up; items.push_back(i); }
+#ifdef _WIN32
+    else for (char d = 'A'; d <= 'Z'; ++d) {
+        const fs::path drive = std::string(1, d) + ":\\";
+        std::error_code e;
+        if (drive != where && fs::exists(drive, e)) { Item i; i.name = drive.string(); i.folder = true; i.path = drive; items.push_back(i); }
+    }
+#endif
+    for (auto& f : found) { Item i; i.name = f.name; i.detail = f.detail; i.folder = f.folder; i.path = f.path; items.push_back(std::move(i)); }
+    touchUp();
+}
+
+void App::connect(const std::string& where, const std::string& with) {
+    const auto good = net::normalBase(where);
+    if (good.empty()) { say("Type the address of a tune server"); return; }
+    address = good;
+    secret = token = with;
+    connected = false;
+    serverPath.clear();
+    serverQuery.clear();
+    search.clear();
+    serverBack.clear();
+    if (tab == Tab::Server) items.clear();
+    server.configure(address, secret);
+    server.connect();
+    touchUp();
+}
+void App::listServer(const std::string& path) {
+    serverQuery.clear();
+    server.browse(path);
+    touchUp();
+}
+void App::doSearch() {
+    setFocus(Field::None);
+    while (!search.empty() && search.back() == ' ') search.pop_back();
+    if (search.empty()) { listServer(serverPath); return; }
+    server.search(search);
+    touchUp();
+}
+void App::takeListing(const net::Listing& l) {
+    serverPath = l.query.empty() ? l.path : serverPath;
+    serverQuery = l.query;
+    serverMore = l.next;
+    if (tab != Tab::Server) return; // it is asked for again when the list is shown
+    if (!l.more) { items.clear(); listScroll = speed = 0; }
+    while (!items.empty() && items.back().more) items.pop_back();
+    if (!l.more && l.query.empty() && !l.path.empty()) { Item i; i.name = ".."; i.folder = true; i.entry.folder = true; items.push_back(i); }
+    for (const auto& e : l.entries) {
+        Item i;
+        i.name = e.name;
+        i.folder = e.folder;
+        i.entry = e;
+        i.detail = !e.author.empty() ? e.author : e.format;
+        items.push_back(std::move(i));
+    }
+    if (!l.next.empty()) { Item i; i.name = "MORE..."; i.more = true; items.push_back(i); }
+}
+
+void App::choose(int row) {
+    if (row < 0 || row >= int(items.size())) return;
+    const auto item = items[size_t(row)];
+    if (item.more) {
+        if (server.listing()) return;
+        if (serverQuery.empty()) server.browse(serverPath, serverMore); else server.search(serverQuery, serverMore);
+        touchUp();
+        return;
+    }
+    if (tab == Tab::Local) {
+        if (item.folder) { listLocal(item.path); return; }
+        if (removing) {
+            std::error_code ec;
+            if (item.path.parent_path() == library && !library.empty()) fs::remove(item.path, ec);
+            const double keep = listScroll;
+            listLocal(folder);
+            listScroll = keep;
+            return;
+        }
+    } else if (item.folder) {
+        if (item.name == ".." && item.entry.path.empty()) {
+            std::string up;
+            if (!serverBack.empty()) { up = serverBack.back(); serverBack.pop_back(); }
+            listServer(up);
+        } else {
+            serverBack.push_back(serverPath);
+            listServer(item.entry.path);
+        }
+        return;
+    }
+    queue.clear();
+    int index = 0;
+    for (int i = 0; i < int(items.size()); ++i) {
+        if (items[size_t(i)].folder || items[size_t(i)].more) continue;
+        if (i == row) index = int(queue.size());
+        queue.push_back(items[size_t(i)]);
+    }
+    skipped = 0;
+    playItem(index);
+}
+
+void App::playItem(int index) {
+    if (index < 0 || index >= int(queue.size())) return;
+    at = index;
+    const auto& item = queue[size_t(at)];
+    message.clear();
+    server.cancelFetch();
+    if (!item.entry.files.empty()) {
+        server.fetch(item.entry);
+    } else {
+        auto s = std::make_shared<player::Source>();
+        s->name = core::toUtf8(item.path.filename());
+        s->folder = item.path.parent_path();
+        s->data = core::readFile(item.path, 32 << 20);
+        if (s->data.empty()) say("Could not read " + s->name);
+        else player.open(std::move(s));
+    }
+    touchUp();
+}
+void App::step(int by) {
+    if (by < 0 && player.position() > 3 && shown) { player.seek(0); player.play(true); touchUp(); return; }
+    if (at + by >= 0 && at + by < int(queue.size())) playItem(at + by);
+}
+void App::changeSong(int by) {
+    if (!shown || shown->songs < 2 || player.loading()) return;
+    player.open(player.source(), (shown->song - 1 + by + shown->songs) % shown->songs + 1);
+    touchUp();
+}
+void App::open(const std::vector<fs::path>& paths) {
+    std::vector<Item> found;
+    for (const auto& p : paths) {
+        std::error_code ec;
+        if (fs::is_directory(p, ec)) { tab = Tab::Local; listLocal(fs::weakly_canonical(p, ec)); page = Page::Tunes; continue; }
+        const auto [title, type] = core::plainName(core::toUtf8(p.filename()));
+        const auto kind = core::lower(type);
+        if (paths.size() > 1 && (kind == "smpl" || kind == "ins")) continue; // it belongs to another one
+        Item i;
+        i.name = title;
+        i.path = fs::weakly_canonical(p, ec);
+        if (ec) i.path = p;
+        found.push_back(std::move(i));
+    }
+    if (tab == Tab::Local && !library.empty()) listLocal(library);
+    if (found.empty()) return;
+    queue = std::move(found);
+    skipped = 0;
+    playItem(0);
+}
+
+bool App::back() {
+    if (focus != Field::None) { setFocus(Field::None); return true; }
+    if (removing) { removing = false; touchUp(); return true; }
+    if (shape != Shape::Wide && page == Page::Player) { page = Page::Tunes; touchUp(); return true; }
+    if (tab != Tab::Info && !items.empty() && items[0].name == "..") { choose(0); return true; }
+    if (tab == Tab::Server && !serverQuery.empty()) { search.clear(); listServer(serverPath); return true; }
+    return false;
+}
+
+void App::toggle() {
+    if (!shown) return;
+    player.play(!player.playing());
+    wasPlaying = player.playing();
+    platform.playing(player.playing(), shown->title);
+    touchUp();
+}
+
+// --- input ----------------------------------------------------------------------------------------------
+
+void App::mouseDown(double px, double py) {
+    const Point p{px / unit, py / unit};
+    down = last = p;
+    lastTime = time;
+    pressed = true;
+    travelled = false;
+    speed = 0;
+    dragging = false;
+    for (int i = int(sliders.size()) - 1; i >= 0; --i)
+        if (sliders[size_t(i)].area.contains(p.x, p.y)) { dragging = true; held = sliders[size_t(i)]; held.move(p.x, p.y); touchUp(); return; }
+    dragList = listArea.contains(p.x, p.y);
+}
+void App::mouseMove(double px, double py) {
+    if (!pressed) return;
+    const Point p{px / unit, py / unit};
+    if (dragging) { held.move(p.x, p.y); touchUp(); return; }
+    if (std::hypot(p.x - down.x, p.y - down.y) > (touchScreen ? 9 : 5)) travelled = true;
+    if (dragList && travelled) {
+        listScroll -= p.y - last.y;
+        const double passed = std::max(.004, time - lastTime);
+        speed += .5 * ((last.y - p.y) / passed - speed);
+        touchUp();
+    }
+    last = p;
+    lastTime = time;
+}
+void App::mouseUp() {
+    if (!pressed) return;
+    pressed = false;
+    if (dragging) {
+        dragging = false;
+        touchUp();
+        return;
+    }
+    if (travelled) { if (time - lastTime > .08 || !dragList) speed = 0; return; }
+    speed = 0;
+    for (size_t i = buttons.size(); i-- > 0;) {
+        if (!buttons[i].area.contains(down.x, down.y)) continue;
+        const auto action = buttons[i].action; // it may change the list of buttons
+        action();
+        touchUp();
+        return;
+    }
+    if (focus != Field::None) setFocus(Field::None);
+}
+void App::wheel(double px, double py, double notches) {
+    const Point p{px / unit, py / unit};
+    if (listArea.contains(p.x, p.y)) { listScroll -= notches * rowHeight * 3; speed = 0; touchUp(); }
+    else if (rollArea.contains(p.x, p.y)) player.seek(player.position() - notches * 2);
+    else if (transport.contains(p.x, p.y)) { settings.volume = std::clamp(settings.volume + notches * .04, 0., 1.); changed(); }
+}
+
+std::string* App::fieldText() {
+    return focus == Field::Address ? &address : focus == Field::Token ? &token : focus == Field::Search ? &search : nullptr;
+}
+void App::setFocus(Field f) {
+    if (f == focus) return;
+    focus = f;
+    fresh = f != Field::None;
+    platform.typing(f != Field::None, {browser.x * unit, browser.y * unit, browser.w * unit, 120 * unit},
+                    f == Field::Token ? Platform::Text::Secret : f == Field::Address ? Platform::Text::Exact : Platform::Text::Words);
+    touchUp();
+}
+void App::type(const std::string& s) {
+    auto* text = fieldText();
+    if (!text) return;
+    if (fresh) text->clear();
+    fresh = false;
+    const auto clean = core::cleanUtf8(s);
+    if (text->size() + clean.size() <= 1000) *text += clean;
+    touchUp();
+}
+void App::key(Key k) {
+    if (auto* text = fieldText()) {
+        switch (k) {
+        case Key::Enter:
+            if (focus == Field::Search) doSearch();
+            else { setFocus(Field::None); connect(address, token); }
+            break;
+        case Key::Escape: setFocus(Field::None); break;
+        case Key::Backspace:
+            if (fresh) text->clear();
+            while (!text->empty() && (static_cast<unsigned char>(text->back()) & 0xc0) == 0x80) text->pop_back();
+            if (!text->empty()) text->pop_back();
+            fresh = false;
+            break;
+        case Key::Paste: type(platform.clipboard()); break;
+        case Key::SelectAll: fresh = true; break;
+        case Key::Tab: if (focus != Field::Search) setFocus(focus == Field::Address ? Field::Token : Field::Address); break;
+        default: break;
+        }
+        touchUp();
+        return;
+    }
+    switch (k) {
+    case Key::Space: toggle(); break;
+    case Key::Left: player.seek(player.position() - 5); break;
+    case Key::Right: player.seek(player.position() + 5); break;
+    case Key::Up: settings.volume = std::min(1., settings.volume + .05); changed(); break;
+    case Key::Down: settings.volume = std::max(0., settings.volume - .05); changed(); break;
+    case Key::PageUp: listScroll -= listArea.h; break;
+    case Key::PageDown: listScroll += listArea.h; break;
+    case Key::Next: step(1); break;
+    case Key::Previous: step(-1); break;
+    case Key::Tab:
+        tab = Tab((int(tab) + 1) % 3);
+        refresh();
+        break;
+    default: break;
+    }
+    touchUp();
+}
+
+// --- painting -----------------------------------------------------------------------------------------------
+
+const Canvas& App::paint() {
+    if (dirty) {
+        dirty = false;
+        layout();
+        drawBase(base);
+    }
+    player.view(view);
+    std::memcpy(screen.pixels(), base.pixels(), size_t(base.width()) * size_t(base.height()) * 4);
+    drawLive(screen);
+    return screen;
+}
+
+void App::drawBase(Canvas& c) {
+    buttons.clear();
+    sliders.clear();
+    listArea = {};
+    c.clearClip();
+    c.fill({0, 0, W + 1, H + 1}, theme().back);
+    drawHeader(c);
+    if (browser.w > 0) drawBrowser(c);
+    if (scopeBox.w > 0) for (const auto& r : {scopeBox, statusBox}) { c.round(r, 3, theme().screen); c.frame(r, 3, theme().border); }
+    if (voicesArea.w > 0) for (int i = 0; i < channels(); ++i) drawVoice(c, i, false);
+    if (chipArea.w > 0) drawChip(c, false);
+    drawTransport(c);
+}
+void App::drawLive(Canvas& c) {
+    c.clearClip();
+    if (scopeBox.w > 0) { drawScope(c); drawStatus(c); }
+    if (voicesArea.w > 0) for (int i = 0; i < channels(); ++i) drawVoice(c, i, true);
+    if (chipArea.w > 0) drawChip(c, true);
+    if (rollArea.w > 0) drawRoll(c);
+    drawTransportLive(c);
+    c.clearClip();
+}
+
+std::string clockText(double seconds) {
+    const int s = std::max(0, int(seconds));
+    return std::to_string(s / 60) + (s % 60 < 10 ? ":0" : ":") + std::to_string(s % 60);
+}
+std::string noteName(double note) {
+    static const char* const names[] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
+    const int n = int(std::lround(note));
+    return names[((n % 12) + 12) % 12] + std::to_string(int(std::floor(n / 12.)) - 1);
+}
+}

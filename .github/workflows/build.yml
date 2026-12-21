@@ -1,0 +1,126 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+jobs:
+  linux:
+    name: Linux ${{ matrix.arch }}
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: x86_64, runner: ubuntu-24.04 }
+          - { arch: aarch64, runner: ubuntu-24.04-arm }
+    steps:
+      - uses: actions/checkout@v7
+        with: { submodules: true }
+      - name: Prepare the build container
+        run: docker build -q -t chipplayer-linux packaging/linux
+      - name: Build, test and pack
+        run: docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD:/src" -w /src chipplayer-linux bash packaging/linux/build.sh
+      - uses: actions/upload-artifact@v7
+        with: { name: "linux-${{ matrix.arch }}", path: dist/*, if-no-files-found: error }
+
+  windows:
+    name: Windows x64
+    runs-on: windows-latest
+    defaults:
+      run: { shell: "msys2 {0}" }
+    steps:
+      - uses: actions/checkout@v7
+        with: { submodules: true }
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          update: true
+          install: zip mingw-w64-x86_64-gcc mingw-w64-x86_64-cmake mingw-w64-x86_64-ninja
+      - name: Build
+        run: cmake -G Ninja -B build && cmake --build build
+      - name: Test
+        run: ctest --test-dir build --output-on-failure --timeout 300
+      - name: Pack
+        run: |
+          v=$(sed -n 's/^project(ChipPlayer VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)
+          mkdir -p dist ChipPlayer
+          cp build/ChipPlayer.exe README.md LICENSE THIRD-PARTY.md ChipPlayer/
+          zip -r "dist/ChipPlayer-$v-windows-x64.zip" ChipPlayer
+      - uses: actions/upload-artifact@v7
+        with: { name: windows-x64, path: dist/*, if-no-files-found: error }
+
+  macos:
+    name: macOS universal
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+        with: { submodules: true }
+      - run: brew list ninja >/dev/null 2>&1 || brew install ninja
+      - name: Build
+        run: cmake -G Ninja -B build -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" && cmake --build build
+      - name: Test
+        run: ctest --test-dir build --output-on-failure --timeout 300
+      - name: Pack
+        run: bash packaging/macos/pack.sh
+      - uses: actions/upload-artifact@v7
+        with: { name: macos-universal, path: dist/*, if-no-files-found: error }
+
+  android:
+    name: Android
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with: { submodules: true }
+      - uses: actions/setup-java@v6
+        with: { distribution: temurin, java-version: "21" }
+      - name: Install the NDK
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "ndk;29.0.14206865" "cmake;4.1.2" > /dev/null
+      - name: Build
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          CHIPPLAYER_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE" ]; then
+            printf %s "$KEYSTORE" | base64 -d > "$RUNNER_TEMP/release.keystore"
+            export CHIPPLAYER_KEYSTORE="$RUNNER_TEMP/release.keystore"
+          else
+            echo "::warning::No signing key is set, so this APK carries a throwaway debug key. See README.md."
+          fi
+          cd android && ./gradlew --no-daemon assembleRelease
+      - name: Pack
+        run: |
+          v=$(sed -n 's/^project(ChipPlayer VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)
+          mkdir -p dist
+          cp android/app/build/outputs/apk/release/app-release.apk "dist/ChipPlayer-$v-android.apk"
+      - uses: actions/upload-artifact@v7
+        with: { name: android, path: dist/*, if-no-files-found: error }
+
+  release:
+    name: Release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [linux, windows, macos, android]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with: { path: dist, merge-multiple: true }
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd dist && sha256sum * > SHA256SUMS && cat SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --title "ChipPlayer ${GITHUB_REF_NAME#v}" --generate-notes ./*

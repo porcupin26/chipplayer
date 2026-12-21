@@ -1,0 +1,117 @@
+openapi: 3.0.3
+info:
+  title: ChipPlayer tune server
+  version: "1"
+  description: What a server offers so that ChipPlayer can list, search and play its tunes. See server-api.md.
+  license: { name: GPL-2.0-or-later, url: https://www.gnu.org/licenses/old-licenses/gpl-2.0.html }
+servers:
+  - url: https://tunes.example.org
+security:
+  - {}
+  - token: []
+paths:
+  /v1/info:
+    get:
+      operationId: info
+      summary: What the server is
+      responses:
+        "200":
+          description: The server
+          content: { application/json: { schema: { $ref: "#/components/schemas/Info" } } }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/browse:
+    get:
+      operationId: browse
+      summary: One folder
+      parameters:
+        - { name: path, in: query, description: Empty for the top, schema: { type: string, default: "" } }
+        - { $ref: "#/components/parameters/Cursor" }
+      responses:
+        "200": { $ref: "#/components/responses/Listing" }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/search:
+    get:
+      operationId: search
+      summary: Tunes that match. Only when info says so.
+      parameters:
+        - { name: q, in: query, required: true, schema: { type: string } }
+        - { $ref: "#/components/parameters/Cursor" }
+      responses:
+        "200": { $ref: "#/components/responses/Listing" }
+        default: { $ref: "#/components/responses/Error" }
+components:
+  securitySchemes:
+    token: { type: http, scheme: bearer }
+  parameters:
+    Cursor: { name: cursor, in: query, description: The `next` of the answer before, schema: { type: string } }
+  responses:
+    Listing:
+      description: Folders and tunes
+      content: { application/json: { schema: { $ref: "#/components/schemas/Listing" } } }
+    Error:
+      description: What went wrong
+      content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+  schemas:
+    Info:
+      type: object
+      required: [api, version]
+      properties:
+        api: { type: string, enum: [chipplayer] }
+        version: { type: integer, enum: [1] }
+        name: { type: string }
+        search: { type: boolean, default: false }
+    Listing:
+      type: object
+      required: [entries]
+      properties:
+        entries:
+          type: array
+          maxItems: 10000
+          items:
+            oneOf:
+              - { $ref: "#/components/schemas/Folder" }
+              - { $ref: "#/components/schemas/Tune" }
+            discriminator:
+              propertyName: type
+              mapping: { folder: "#/components/schemas/Folder", tune: "#/components/schemas/Tune" }
+        next: { type: string, nullable: true, description: Send it back as `cursor` for more }
+    Folder:
+      type: object
+      required: [type, name, path]
+      properties:
+        type: { type: string, enum: [folder] }
+        name: { type: string, minLength: 1 }
+        path: { type: string, minLength: 1 }
+    Tune:
+      type: object
+      required: [type, files]
+      properties:
+        type: { type: string, enum: [tune] }
+        name: { type: string }
+        title: { type: string }
+        author: { type: string }
+        format: { type: string }
+        songs: { type: integer, minimum: 1, default: 1 }
+        lengths:
+          type: array
+          description: Seconds for each song; 0 where it is not known
+          items: { type: number, minimum: 0, maximum: 3600 }
+        files:
+          type: array
+          description: The first is the tune, the rest are files it needs
+          minItems: 1
+          maxItems: 64
+          items: { $ref: "#/components/schemas/File" }
+    File:
+      type: object
+      required: [name, url]
+      properties:
+        name: { type: string, description: "The original file name, which says what format it is" }
+        url: { type: string, description: "Absolute, or relative to the base address with a slash" }
+    Error:
+      type: object
+      properties:
+        error:
+          type: object
+          properties:
+            message: { type: string }

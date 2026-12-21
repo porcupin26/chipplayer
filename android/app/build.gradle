@@ -1,0 +1,37 @@
+plugins { id 'com.android.application' }
+
+// The version is the one in CMakeLists.txt.
+def number = (file('../../CMakeLists.txt').text =~ /project\(ChipPlayer VERSION (\d+)\.(\d+)\.(\d+)/)[0]
+def key = System.getenv('CHIPPLAYER_KEYSTORE')
+
+android {
+    namespace = 'io.github.porcupin26.chipplayer'
+    compileSdk 36
+    ndkVersion = '29.0.14206865'
+    defaultConfig {
+        applicationId = 'io.github.porcupin26.chipplayer'
+        minSdk 24
+        targetSdk 36
+        versionCode number[1].toInteger() * 10000 + number[2].toInteger() * 100 + number[3].toInteger()
+        versionName "${number[1]}.${number[2]}.${number[3]}"
+        externalNativeBuild { cmake { arguments '-DANDROID_STL=c++_static', '-DCMAKE_BUILD_TYPE=Release'; targets 'main', 'SDL3-shared' } }
+        ndk { abiFilters(*(project.findProperty('abis') ?: 'arm64-v8a,armeabi-v7a,x86_64').split(',')) }
+    }
+    externalNativeBuild { cmake { path '../../CMakeLists.txt'; version '3.22.1+' } }
+    sourceSets.main.java.srcDirs = ['src/main/java', '../../third_party/SDL/android-project/app/src/main/java']
+    signingConfigs {
+        if (key) release {
+            storeFile file(key)
+            storePassword System.getenv('CHIPPLAYER_KEYSTORE_PASSWORD')
+            keyAlias System.getenv('CHIPPLAYER_KEY_ALIAS') ?: 'chipplayer'
+            keyPassword System.getenv('CHIPPLAYER_KEYSTORE_PASSWORD')
+        }
+    }
+    buildTypes {
+        release {
+            minifyEnabled false // SDL's classes are called from C by name
+            signingConfig key ? signingConfigs.release : signingConfigs.debug
+        }
+    }
+    lint { checkReleaseBuilds false }
+}

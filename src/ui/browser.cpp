@@ -1,0 +1,211 @@
+// The list of tunes on the left, or on a page of its own on a phone
+#include "ui/app.h"
+#include <algorithm>
+#include <cmath>
+
+namespace ui {
+
+void App::screenButton(Canvas& c, Rect r, const std::string& label, std::function<void()> action, bool active) {
+    const auto& t = theme();
+    c.fill(r, active ? t.text : t.border);
+    c.text(r, label, touchScreen ? 12.5 : 11.5, active ? t.screen : c64() ? t.bright : t.dark, Font::Mono, Align::Center);
+    buttons.push_back({r, std::move(action)});
+}
+
+void App::drawBrowser(Canvas& c) {
+    const auto& t = theme();
+    const Rect p = browser;
+    c.round(p, 5, t.border);
+    const double tabH = touchScreen ? 32 : 24;
+    const Rect in{p.x + 8, p.y + 8 + tabH, p.w - 16, p.h - 16 - tabH};
+    c.fill(in, t.screen);
+    const char* const names[] = {"LOCAL", "SERVER", "INFO"};
+    const double w = (p.w - 16) / 3;
+    for (int i = 0; i < 3; ++i) {
+        const Rect r{p.x + 8 + i * w, p.y + 8, w - 1, tabH};
+        const bool active = int(tab) == i;
+        c.round(r, 3, active ? Color(t.screen) : Color(t.border).mix(t.screen, .35));
+        if (active) c.fill({r.x, r.bottom() - 4, r.w, 4}, t.screen);
+        c.text(r, names[i], 12, active ? Color(t.bright) : Color(t.bright, .8f), Font::Mono, Align::Center);
+        buttons.push_back({r, [this, i] { setFocus(Field::None); tab = Tab(i); refresh(); }});
+    }
+    if (tab == Tab::Info) drawInfo(c, in);
+    else if (tab == Tab::Server && setup) drawServerSetup(c, in);
+    else drawList(c, in);
+}
+
+double App::drawField(Canvas& c, Rect r, Field f, const std::string& hint) {
+    const auto& t = theme();
+    const bool active = focus == f;
+    std::string text = f == Field::Address ? address : f == Field::Token ? token : search;
+    if (f == Field::Token) text = std::string(std::min<size_t>(text.size(), 40), '*');
+    c.fill(r, t.dark);
+    c.frame(r, 0, active ? t.bright : t.border, active ? 2 : 1);
+    const Rect inner{r.x + 7, r.y, r.w - 14, r.h};
+    if (text.empty() && !active) c.text(inner, hint, 12, Color(t.text, .6f), Font::Mono);
+    else {
+        // The end is what is being typed, so it stays in sight.
+        std::string cursor = active ? "\xe2\x96\xa0" : "";
+        while (active && text.size() > 4 && Canvas::textWidth(text + cursor, 12, Font::Mono) > inner.w) { text.erase(0, 1); while (!text.empty() && (static_cast<unsigned char>(text[0]) & 0xc0) == 0x80) text.erase(0, 1); }
+        if (active && fresh && !text.empty()) c.fill({inner.x, r.y + 4, std::min(inner.w, Canvas::textWidth(text, 12, Font::Mono)), r.h - 8}, Color(t.border, .6f));
+        c.text(inner, text + cursor, 12, t.bright, Font::Mono);
+    }
+    buttons.push_back({r, [this, f] { setFocus(f); }});
+    return r.bottom();
+}
+
+void App::drawServerSetup(Canvas& c, Rect in) {
+    const auto& t = theme();
+    const double x = in.x + 10, w = in.w - 20, h = touchScreen ? 38 : 26;
+    double y = in.y + 10;
+    const auto line = [&](const std::string& s, Color color) { c.text({x, y, w, 17}, s, 12, color, Font::Mono); y += 17; };
+    line("TUNE SERVER", t.bright);
+    y += 4;
+    line("Address", t.text);
+    y = drawField(c, {x, y, w, h}, Field::Address, "https://...") + 8;
+    line("Token, if it wants one", t.text);
+    y = drawField(c, {x, y, w, h}, Field::Token, "none") + 12;
+    const bool busy = server.listing();
+    screenButton(c, {x, y, 120, h}, busy ? "CONNECTING" : "CONNECT", [this] { setFocus(Field::None); connect(address, token); }, busy);
+    if (connected) screenButton(c, {x + 128, y, 80, h}, "CANCEL", [this] { setup = false; address = server.address(); token = secret; refresh(); });
+    y += h + 14;
+    if (!message.empty()) { c.text({x, y, w, 17}, message, 12, c64() ? 0xe58a7c : 0xff8800, Font::Mono); y += 24; }
+    for (const char* s : {"Any server that follows the", "API in docs/server-api.md of", "the ChipPlayer project will", "do."}) if (y + 17 < in.bottom()) line(s, t.text);
+}
+
+void App::drawList(Canvas& c, Rect in) {
+    const auto& t = theme();
+    const double x = in.x + 8, w = in.w - 16, h = touchScreen ? 34 : 20;
+    double y = in.y + 6;
+    if (tab == Tab::Local) {
+        const bool own = !library.empty();
+        screenButton(c, {x, y, 118, h}, own ? "ADD FILES" : "OPEN...", [this] { platform.openFiles(); });
+        if (own) screenButton(c, {x + 124, y, 90, h}, "REMOVE", [this] { removing = !removing; }, removing);
+        else screenButton(c, {x + 124, y, 70, h}, "HOME", [this] { listLocal(core::homeFolder()); });
+        y += h + 5;
+        std::string place = own ? (removing ? "Tap a tune to remove it" : "MY TUNES") : core::toUtf8(folder);
+        const std::string home = core::toUtf8(core::homeFolder());
+        if (!own && home.size() > 1 && !place.compare(0, home.size(), home)) place = "~" + place.substr(home.size());
+        // The last folder says more than the first ones.
+        if (Canvas::textWidth(place, 12, Font::Mono) > w) {
+            for (size_t cut; (cut = place.find_first_of("/\\", 1)) != std::string::npos && Canvas::textWidth("\xe2\x80\xa6" + place, 12, Font::Mono) > w;) place.erase(0, cut);
+            place = "\xe2\x80\xa6" + place;
+        }
+        c.text({x, y, w, 17}, place, 12, removing ? t.bright : t.text, Font::Mono);
+        y += 20;
+    } else {
+        if (info.search) {
+            y = drawField(c, {x, y, w - 76, h}, Field::Search, "Search");
+            screenButton(c, {x + w - 70, y - h, 70, h}, serverQuery.empty() || focus == Field::Search ? "FIND" : "CLEAR", [this] {
+                if (!serverQuery.empty() && focus != Field::Search) search.clear();
+                doSearch();
+            });
+            y += 5;
+        }
+        const std::string place = !serverQuery.empty() ? "Found: " + serverQuery : info.name + (serverPath.empty() ? "" : ": " + serverPath);
+        c.text({x, y, w - 60, 17}, place, 12, t.text, Font::Mono);
+        screenButton(c, {x + w - 54, y - (touchScreen ? 2 : 0), 54, touchScreen ? 24. : 17.}, "SETUP", [this] { setup = true; });
+        y += touchScreen ? 26 : 20;
+    }
+
+    c.line(in.x + 4, y, in.right() - 4, y, t.border);
+    y += 3;
+    const bool note = !message.empty();
+    listArea = {in.x + 4, y, in.w - 8, in.bottom() - 4 - y - (note ? 24 : 0)};
+    if (note) c.text({x, listArea.bottom() + 4, w, 17}, message, 12, c64() ? 0xf0a090 : 0xffa040, Font::Mono);
+    listHeight = double(items.size()) * rowHeight;
+    listScroll = std::clamp(listScroll, 0., std::max(0., listHeight - listArea.h));
+    if (items.empty()) {
+        std::vector<std::string> text = {"No tunes here."};
+        if (tab == Tab::Server) { if (server.listing()) text = {"LOADING..."}; else if (!serverQuery.empty()) text = {"Nothing found."}; }
+        else if (!library.empty()) text = {"No tunes yet.", "", "ADD FILES copies tunes from", "this device into the player."};
+        for (size_t i = 0; i < text.size(); ++i) c.text({x, listArea.y + 6 + 17. * double(i), w, 17}, text[i], 12, t.text, Font::Mono);
+        return;
+    }
+    c.setClip(listArea);
+    const bool bar = listHeight > listArea.h;
+    const double size = touchScreen ? 13.5 : 12;
+    const int first = int(listScroll / rowHeight), last = std::min(int(items.size()) - 1, int((listScroll + listArea.h) / rowHeight));
+    const Item* playing = at >= 0 && at < int(queue.size()) ? &queue[size_t(at)] : nullptr;
+    for (int i = first; i <= last; ++i) {
+        const auto& item = items[size_t(i)];
+        const Rect r{listArea.x, listArea.y + i * rowHeight - listScroll, listArea.w - (bar ? 11 : 0), rowHeight};
+        const bool chosen = playing && !item.folder && !item.more && item.path == playing->path &&
+                            (item.entry.files.empty() ? playing->entry.files.empty() : !playing->entry.files.empty() && item.entry.files[0].url == playing->entry.files[0].url);
+        if (chosen) c.fill(r, t.text);
+        const Color ink = chosen ? t.screen : item.folder || item.more ? t.text : t.bright;
+        const double detail = item.detail.empty() ? 0 : std::min(r.w * .45, Canvas::textWidth(item.detail, size - 1, Font::Mono) + 8);
+        c.text({r.x + 6, r.y, r.w - 12 - detail, r.h}, (item.folder ? "/" : "") + item.name, size, ink, Font::Mono);
+        if (detail > 0) c.text({r.right() - 6 - detail + 8, r.y, detail - 8, r.h}, item.detail, size - 1, chosen ? t.screen : t.text, Font::Mono, Align::Right);
+        const Rect hit{r.x, std::max(r.y, listArea.y), r.w, std::min(r.bottom(), listArea.bottom()) - std::max(r.y, listArea.y)};
+        if (hit.h > 0) buttons.push_back({hit, [this, i] { setFocus(Field::None); choose(i); if (shape != Shape::Wide && !items.empty() && at >= 0 && (server.fetching() || player.loading())) page = Page::Player; }});
+    }
+    c.clearClip();
+    if (bar) {
+        const Rect track{listArea.right() - 9, listArea.y, 9, listArea.h};
+        c.fill(track, t.dark);
+        const double thumb = std::max(24., track.h * listArea.h / listHeight);
+        c.fill({track.x + 1, track.y + (track.h - thumb) * listScroll / (listHeight - listArea.h), 7, thumb}, t.border);
+        sliders.push_back({{track.x - (touchScreen ? 14 : 2), track.y, track.w + (touchScreen ? 14 : 2), track.h}, [this, track, thumb](double, double y) {
+            listScroll = std::clamp((y - track.y - thumb / 2) / (track.h - thumb), 0., 1.) * (listHeight - listArea.h);
+        }});
+    }
+}
+
+void App::drawInfo(Canvas& c, Rect in) {
+    const auto& t = theme();
+    const double x = in.x + 8, w = in.w - 16, h = touchScreen ? 32 : 20;
+    double y = in.y + 8;
+    const auto line = [&](const std::string& s, Color color) {
+        if (s.empty()) return;
+        c.text({x, y, w, 17}, s, 12, color, Font::Mono);
+        y += 17;
+    };
+    if (shown) {
+        line(shown->title, t.bright);
+        line(shown->author, t.text);
+        line(shown->released, t.text);
+        line(shown->format, t.text);
+        char text[80];
+        std::snprintf(text, sizeof text, "%d channels, %.0f Hz player", int(shown->channels.size()), shown->rate);
+        line(text, t.text);
+        if (player.source()) line(player.source()->name, t.text);
+        line(shown->remark, t.text);
+    } else {
+        line("ChipPlayer " CHIPPLAYER_VERSION, t.bright);
+        line("Plays SID tunes and modules.", t.text);
+    }
+    y += 6;
+    c.line(in.x + 4, y, in.right() - 4, y, t.border);
+    y += 6;
+    line("Tunes without an end play for", t.text);
+    const auto change = [this](double by) {
+        settings.endless = std::clamp(settings.endless + by, 30., 1800.);
+        changed();
+        say("This counts from the next tune on");
+    };
+    y += 2;
+    screenButton(c, {x, y, 34, h}, "-", [=] { change(settings.endless > 60 ? -60 : -30); });
+    c.text({x + 38, y, 64, h}, clockText(settings.endless), 12, t.bright, Font::Mono, Align::Center);
+    screenButton(c, {x + 106, y, 34, h}, "+", [=] { change(settings.endless >= 60 ? 60 : 30); });
+    y += h + 8;
+    c.line(in.x + 4, y, in.right() - 4, y, t.border);
+    y += 4;
+
+    listArea = {in.x + 4, y, in.w - 8, in.bottom() - 4 - y};
+    const auto* names = shown ? &shown->names : nullptr;
+    listHeight = names ? double(names->size()) * 17 : 0;
+    listScroll = std::clamp(listScroll, 0., std::max(0., listHeight - listArea.h));
+    if (!names || names->empty()) return;
+    c.setClip(listArea);
+    for (size_t i = size_t(listScroll / 17); i < names->size(); ++i) {
+        const double at = listArea.y + double(i) * 17 - listScroll;
+        if (at > listArea.bottom()) break;
+        char number[8];
+        std::snprintf(number, sizeof number, "%02d", int(i % 1000) + 1);
+        c.text({x, at, 24, 17}, number, 11, t.text, Font::Mono);
+        c.text({x + 28, at, w - 28, 17}, (*names)[i], 12, t.bright, Font::Mono);
+    }
+    c.clearClip();
+}
+}
