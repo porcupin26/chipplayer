@@ -46,7 +46,9 @@ void Player::open(std::shared_ptr<const Source> next, int number) {
         for (auto& p : paulas) p.reset();
         output.reset();
         kept.clear();
-        over = false;
+        for (auto& s : sids) s->reset();
+        for (auto& r : regs) r.fill(0);
+        running = over = false;
         place = 0;
         for (auto& s : scope) std::fill(s.begin(), s.end(), 0.f);
         for (auto& m : silent) m = false;
@@ -376,6 +378,7 @@ void Player::render(float* out, int frames) {
 void Player::view(View& v) const {
     std::lock_guard<std::mutex> guard(lock);
     v.position = place;
+    v.regs = regs;
     v.peak[0] = peak[0];
     v.peak[1] = peak[1];
     if (now && now->machine == Machine::C64) {

@@ -27,5 +27,6 @@ struct FileEntry {
     std::filesystem::path path;
     bool folder = false;
 };
-bool listFolder(const std::filesystem::path&, std::vector<FileEntry>&); // folders first; false when it cannot be read
+// Folders first. False when it cannot be read. `all` lists files that do not look like tunes as well.
+bool listFolder(const std::filesystem::path&, std::vector<FileEntry>&, bool all = false);
 }

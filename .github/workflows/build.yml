@@ -31,6 +31,12 @@ jobs:
         run: docker build -q -t chipplayer-linux packaging/linux
       - name: Build, test and pack
         run: docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD:/src" -w /src chipplayer-linux bash packaging/linux/build.sh
+      - name: Start the app
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq xvfb libegl1 libgl1 libxcursor1 libxi6 libxrandr2 libxss1 libxkbcommon0 > /dev/null
+          chmod +x dist/*.AppImage
+          SDL_VIDEO_DRIVER=x11 xvfb-run -a dist/*.AppImage --appimage-extract-and-run --check
+          sudo apt-get install -y ./dist/*.deb && SDL_VIDEO_DRIVER=x11 xvfb-run -a chipplayer --check
       - uses: actions/upload-artifact@v7
         with: { name: "linux-${{ matrix.arch }}", path: dist/*, if-no-files-found: error }
 
@@ -51,6 +57,8 @@ jobs:
         run: cmake -G Ninja -B build && cmake --build build
       - name: Test
         run: ctest --test-dir build --output-on-failure --timeout 300
+      - name: Start the app
+        run: timeout 60 build/ChipPlayer.exe --check
       - name: Pack
         run: |
           v=$(sed -n 's/^project(ChipPlayer VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)
@@ -71,6 +79,8 @@ jobs:
         run: cmake -G Ninja -B build -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" && cmake --build build
       - name: Test
         run: ctest --test-dir build --output-on-failure --timeout 300
+      - name: Start the app
+        run: build/ChipPlayer.app/Contents/MacOS/ChipPlayer --check
       - name: Pack
         run: bash packaging/macos/pack.sh
       - uses: actions/upload-artifact@v7

@@ -129,7 +129,7 @@ bool isTuneName(const std::string& name) {
     return known().count(lower(name.substr(last + 1))) || known().count(lower(name.substr(0, first)));
 }
 
-bool listFolder(const fs::path& folder, std::vector<FileEntry>& entries) {
+bool listFolder(const fs::path& folder, std::vector<FileEntry>& entries, bool all) {
     std::error_code ec;
     fs::directory_iterator it(folder, fs::directory_options::skip_permission_denied, ec);
     if (ec) return false;
@@ -138,10 +138,10 @@ bool listFolder(const fs::path& folder, std::vector<FileEntry>& entries) {
         const auto name = toUtf8(it->path().filename());
         if (name.empty() || name[0] == '.') continue;
         if (it->is_directory(ignored)) { entries.push_back({name, "", it->path(), true}); continue; }
-        if (!isTuneName(name)) continue;
+        const auto dot = name.find('.');
+        if (dot != std::string::npos && (lower(name.substr(0, dot)) == "smpl" || lower(name.substr(name.rfind('.') + 1)) == "ins")) continue; // the second half of a module
+        if (!all && !isTuneName(name)) continue;
         auto [title, type] = plainName(name);
-        const auto kind = lower(type);
-        if (kind == "smpl" || kind == "ins") continue; // the second half of a module
         for (auto& c : type) c = char(std::toupper(static_cast<unsigned char>(c)));
         if (type.size() > 8) type.resize(8);
         entries.push_back({title, type, it->path(), false});

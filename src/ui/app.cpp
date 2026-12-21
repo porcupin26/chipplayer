@@ -155,7 +155,8 @@ bool App::tick(double now) {
         if (!error.empty()) {
             say(error);
             if (player.current()) {} // the start plays, the rest does not come
-            else if (++skipped < int(queue.size()) && skipped < 20 && wasPlaying) step(1);
+            else if (++skipped < int(queue.size()) && skipped < 20 && wasPlaying && at + 1 < int(queue.size())) playItem(at + 1);
+            else { wasPlaying = false; platform.playing(false, ""); }
         } else {
             skipped = 0;
             wasPlaying = true;
@@ -199,7 +200,7 @@ void App::refresh() {
 
 void App::listLocal(const fs::path& where) {
     std::vector<core::FileEntry> found;
-    if (!core::listFolder(where, found)) {
+    if (!core::listFolder(where, found, where == library)) {
         say("Could not open " + core::toUtf8(where));
         if (where != core::homeFolder() && library.empty()) listLocal(core::homeFolder());
         return;
@@ -340,8 +341,8 @@ void App::open(const std::vector<fs::path>& paths) {
         std::error_code ec;
         if (fs::is_directory(p, ec)) { tab = Tab::Local; listLocal(fs::weakly_canonical(p, ec)); page = Page::Tunes; continue; }
         const auto [title, type] = core::plainName(core::toUtf8(p.filename()));
-        const auto kind = core::lower(type);
-        if (paths.size() > 1 && (kind == "smpl" || kind == "ins")) continue; // it belongs to another one
+        const auto name = core::lower(core::toUtf8(p.filename()));
+        if (paths.size() > 1 && (!name.compare(0, 5, "smpl.") || p.extension() == ".ins")) continue; // it belongs to another one
         Item i;
         i.name = title;
         i.path = fs::weakly_canonical(p, ec);

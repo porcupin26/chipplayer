@@ -119,16 +119,21 @@ extern "C" JNIEXPORT void JNICALL Java_io_github_porcupin26_chipplayer_ChipPlaye
 #endif
 
 int main(int argc, char** argv) {
+    bool check = false;                          // for the build server: start, draw for a moment, and leave
+    for (int i = 1; i < argc; ++i) check = check || std::string(argv[i]) == "--check";
+    const auto fail = [&] {
+        SDL_Log("%s", SDL_GetError());
+        if (!check) SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "ChipPlayer", SDL_GetError(), nullptr);
+        return 1;
+    };
     SDL_SetAppMetadata("ChipPlayer", CHIPPLAYER_VERSION, "io.github.porcupin26.chipplayer");
     SDL_SetAppMetadataProperty(SDL_PROP_APP_METADATA_TYPE_STRING, "mediaplayer");
     SDL_SetHint(SDL_HINT_VIDEO_ALLOW_SCREENSAVER, "1");
     SDL_SetHint(SDL_HINT_ANDROID_BLOCK_ON_PAUSE, "0"); // it plays on in the background
     SDL_SetHint(SDL_HINT_ANDROID_TRAP_BACK_BUTTON, "1");
     SDL_SetHint(SDL_HINT_AUDIO_DEVICE_STREAM_ROLE, "Music");
-    if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO)) {
-        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "ChipPlayer", SDL_GetError(), nullptr);
-        return 1;
-    }
+    if (!SDL_Init(SDL_INIT_VIDEO)) return fail();
+    SDL_InitSubSystem(SDL_INIT_AUDIO);           // without it there is still something to see, and a message
     Window platform;
     char* where = SDL_GetPrefPath(nullptr, "chipplayer");
     const auto home = core::pathFromUtf8(where ? where : "");
@@ -145,10 +150,7 @@ int main(int argc, char** argv) {
     if (SDL_GetDisplayUsableBounds(SDL_GetPrimaryDisplay(), &desk) && desk.w > 0) { w = std::min(w, desk.w * 95 / 100); h = std::min(h, desk.h * 90 / 100); }
     platform.window = SDL_CreateWindow("ChipPlayer", w, h, SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY);
     SDL_Renderer* renderer = platform.window ? SDL_CreateRenderer(platform.window, nullptr) : nullptr;
-    if (!renderer) {
-        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "ChipPlayer", SDL_GetError(), nullptr);
-        return 1;
-    }
+    if (!renderer) return fail();
     SDL_SetWindowMinimumSize(platform.window, 340, 340);
     SDL_SetRenderVSync(renderer, 1);
 
@@ -166,8 +168,6 @@ int main(int argc, char** argv) {
         std::vector<std::filesystem::path> given;
 #ifndef __ANDROID__
         for (int i = 1; i < argc; ++i) if (argv[i][0] != '-') given.push_back(core::pathFromUtf8(argv[i])); // SDL gives UTF-8 on every system
-#else
-        (void) argc; (void) argv;
 #endif
         if (!given.empty()) app.open(given);
 
@@ -178,7 +178,14 @@ int main(int argc, char** argv) {
         double nextFrame = 0, repaint = 0;       // the first pictures after a return may get lost, so there are more for a second
         const auto density = [&] { return double(std::max(.1f, SDL_GetWindowPixelDensity(platform.window))); };
         const auto seconds = [] { return double(SDL_GetTicksNS()) / 1e9; };
+        const double started = seconds();
+        int drawn = 0;
         for (bool going = true; going;) {
+            if (check && seconds() > started + 3) {
+                SDL_Log("%s, %s: %d pictures", SDL_GetCurrentVideoDriver(), SDL_GetRendererName(renderer), drawn);
+                if (!drawn) return 1;
+                break;
+            }
             SDL_Event e;
             const bool busy = app.animated();
             bool have = SDL_WaitEventTimeout(&e, visible && (busy || moved || seconds() < repaint) ? std::clamp(int(std::ceil((nextFrame - seconds()) * 1000)), 0, 30) : 100);
@@ -269,7 +276,7 @@ int main(int argc, char** argv) {
             SDL_RenderClear(renderer);
             const SDL_FRect to{float(usable.x), float(usable.y), float(picture.width()), float(picture.height())};
             if (texture) SDL_RenderTexture(renderer, texture, nullptr, &to);
-            SDL_RenderPresent(renderer);
+            if (SDL_RenderPresent(renderer)) ++drawn;
         }
         platform.playing(false, "");
         if (texture) SDL_DestroyTexture(texture);

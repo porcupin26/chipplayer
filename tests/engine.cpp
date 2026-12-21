@@ -97,6 +97,7 @@ int main() {
 
     // Things that are not tunes
     CHECK(!load(p, source("x.sid", {1, 2, 3})));
+    CHECK(!p.playing() && !p.loading() && !p.current());
     CHECK(!load(p, source("x.mod", std::vector<uint8_t>(5000, 0x55))));
     for (size_t cut : {60u, 200u, 1100u, 1600u}) { // broken files may play or not, but nothing else
         auto m = tunes::module();
