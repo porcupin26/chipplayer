@@ -70,6 +70,7 @@ public:
     enum class Field { None, Address, Token, Search };
     // For the tests
     void show(Tab t) { tab = t; page = Page::Tunes; listScroll = 0; dirty = true; }
+    void showStereo() { show(Tab::Info); stereoPage = true; }
     void showPlayer() { page = Page::Player; dirty = true; }
     void connect(const std::string& address, const std::string& token);
     int rows() const { return int(items.size()); }
@@ -133,6 +134,7 @@ private:
     double messageUntil = 0;
 
     player::Settings settings;
+    bool stereoPage = false;                    // in place of the INFO tab
     bool repeat = false;
     int skipped = 0;                            // tunes in a row that could not be played
     player::View view;
@@ -195,6 +197,12 @@ private:
     void screenButton(Canvas&, Rect, const std::string& label, std::function<void()>, bool active = false);
     void lamp(Canvas&, Rect, const std::string& label, bool on, Color);
     void segments(Canvas&, Rect, const std::vector<std::string>&, int chosen, Color, std::function<void(int)>);
+    // A knob to turn by dragging, and the same thing as buttons, for fingers and the remote
+    void dial(Canvas&, double cx, double cy, double radius, double& value, double low, double high, Color, const std::string& label, const std::string& text, bool idle = false);
+    void stepper(Canvas&, Rect, const std::string& label, const std::string& text, std::function<void(int)>);
+    void drawStereoPage(Canvas&, Rect in);
+    void drawSidStereo(Canvas&, Rect);
+    bool ownStereo() const { return c64() && shown && shown->sid.info.chips > 1; } // a tune for several SIDs
     void knob(Canvas&, double cx, double cy, double radius, double value, double zero, Color, const std::string& label, const std::string& text);
     void rainbow(Canvas&, double x, double y, double size);
     void ball(Canvas&, double x, double y, double radius);

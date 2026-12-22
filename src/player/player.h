@@ -16,11 +16,26 @@ namespace player {
 
 enum class SidModel { Auto, Mos6581, Mos8580 };
 
+enum class Side { Left, Both, Right };
+
+// As in SidReaper: a second SID plays the same tune on the other side, and the two differ a little.
+struct DualSid {
+    bool on = false;
+    double detune = 8;                  // cents between the two
+    double pulse = 0;                   // steps of the pulse width, of 4096
+    double cutoff = 0;                  // steps of the filter's cutoff, of 2048
+    double width = 1;                   // 0: both in the middle
+    std::array<Side, sr::voices> side{Side::Both, Side::Both, Side::Both};
+};
+
 struct Settings {
     double volume = .8;                 // 0..1
     double width = .6;                  // of the Amiga's hard left and right
     SidModel sid = SidModel::Auto;
     pr::Model amiga = pr::Model::A500;
+    DualSid dual;
+    static constexpr double ownPan = 2; // where the tune wants it
+    std::array<double, pr::voices> pan{ownPan, ownPan, ownPan, ownPan}; // -1..1, for modules with the Amiga's four voices
     double endless = 180;               // seconds for tunes that never end
 };
 
@@ -95,6 +110,10 @@ private:
     uint32_t cycle = 0;
     void sidWrite(int chip, int reg, uint8_t value);
     void sidChannel(int chip, int voice);
+    bool paired = false;                                    // sids[1] is the partner of sids[0]
+    void sidPair();
+    void sidWriteSide(int reg, int side);
+    double panOf(int channel) const;
     void sidSeek(uint32_t target);
     int sidRender(float* left, float* right, int samples);  // null pointers: only the time passes
     sr::ChipConfig sidConfig() const;

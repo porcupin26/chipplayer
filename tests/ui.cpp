@@ -1,5 +1,5 @@
 // Drives the interface without a window. With arguments it plays a file and writes pictures:
-//   test-ui <file> <seconds> <width> <height> <scale> <touch 0|1> <player|local|server|info> <out.ppm>
+//   test-ui <file> <seconds> <width> <height> <scale> <touch 0|1> <player|local|server|info|stereo> <out.ppm>
 #include "check.h"
 #include "tunes.h"
 #include "ui/app.h"
@@ -61,6 +61,7 @@ int main(int argc, char** argv) {
             else if (what == "bundle") { app.show(ui::App::Tab::Local); app.key(ui::Key::Escape); }
             else if (what == "server") app.show(ui::App::Tab::Server);
             else if (what == "info") app.show(ui::App::Tab::Info);
+            else if (what == "stereo") app.showStereo();
             else app.showPlayer();
             player.seek(std::max(0., std::atof(argv[2]) - .2));
             for (int i = 0; i < 20; ++i) player.render(out.data(), 480);
@@ -109,6 +110,22 @@ int main(int argc, char** argv) {
             }
         }
         CHECK(desk.asked > 0);
+        { // DUAL SID, by its button, and a later start knows it
+            app.resize(1320, 850, 1);
+            app.tick(now());
+            app.paint();
+            const auto was = player.settings();
+            app.mouseDown(960, 467); app.mouseUp();
+            CHECK(player.settings().dual.on != was.dual.on);
+            app.paint();
+            app.mouseDown(337, 159); app.mouseUp(); // L of voice 1
+            CHECK(player.settings().dual.on && player.settings().dual.side[0] == player::Side::Left);
+            app.save();
+            Desk other;
+            player::Player second;
+            ui::App again(other, second, folder / "settings.json");
+            CHECK(second.settings().dual.on && second.settings().dual.side[0] == player::Side::Left && second.settings().dual.detune == player.settings().dual.detune);
+        }
         app.key(ui::Key::Escape);
         app.open({folder / "test one.mod", folder / "Two.sid"});
         CHECK(wait(app, [&] { return player.current() && player.current()->machine == player::Machine::Amiga; }));

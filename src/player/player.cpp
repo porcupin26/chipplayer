@@ -18,6 +18,11 @@ std::pair<double, double> gains(double pan) { // equal loudness all the way
     pan = std::clamp(pan, -1., 1.);
     return {.5 * std::sqrt((1 - pan) / 2), .5 * std::sqrt((1 + pan) / 2)};
 }
+int shiftPulse(int width, double by) { // turns back at the ends, and leaves a pulse that is silent on purpose alone
+    if (by == 0 || width <= 0 || width >= 4095) return width;
+    const int w = std::abs(int(std::lround(width + by)));
+    return std::clamp(w > 4095 ? 8190 - w : w, 1, 4094);
+}
 }
 
 Player::Player() : paulas(size_t(pr::maxChannels / pr::voices)) {
@@ -156,7 +161,7 @@ void Player::apply(const Settings& next) {
     set = next;
     output.setModel(set.amiga);
     if (!now) return;
-    if (now->machine == Machine::C64) for (auto& s : sids) s->configure(sidConfig());
+    if (now->machine == Machine::C64) { for (auto& s : sids) s->configure(sidConfig()); sidPair(); }
     else for (int c = 0; c < now->module.recording.channels; ++c) paulaPlace(c);
 }
 
@@ -170,12 +175,48 @@ sr::ChipConfig Player::sidConfig() const {
 }
 void Player::sidWrite(int chip, int reg, uint8_t value) {
     regs[size_t(chip)][size_t(reg)] = value;
+    if (paired) { for (int side : {0, 1}) sidWriteSide(reg, side); return; }
     // A muted voice keeps its oscillator running for its neighbours, but its envelope stays closed.
     if (reg < 21 && silent[size_t(chip * 3 + reg / 7)]) {
         if (reg % 7 == 4) value &= 0xfe;
         if (reg % 7 == 6) value = 0;
     }
     sids[size_t(chip)]->write(reg, value);
+}
+// One of the two chips gets what the tune writes, moved by its half of the differences.
+void Player::sidWriteSide(int reg, int side) {
+    auto& chip = *sids[size_t(side)];
+    const auto& raw = regs[0];
+    const auto& d = set.dual;
+    const double half = side ? .5 : -.5;
+    const int voice = reg / 7, part = reg % 7, base = 7 * voice;
+    const auto pair = [&](int low, int value) { chip.update(low, uint8_t(value)); chip.update(low + 1, uint8_t(value >> 8)); };
+    if (reg < 21 && part < 2) {
+        const int freq = raw[size_t(base)] | raw[size_t(base + 1)] << 8;
+        pair(base, int(std::min(65535l, std::lround(freq * std::exp2(half * d.detune / 1200)))));
+    } else if (reg < 21 && part < 4) {
+        pair(base + 2, shiftPulse((raw[size_t(base + 2)] | raw[size_t(base + 3)] << 8) & 0xfff, half * d.pulse));
+    } else if (reg < 21) {
+        const auto at = d.side[size_t(voice)];
+        const bool here = !silent[size_t(voice)] && (at == Side::Both || at == (side ? Side::Right : Side::Left));
+        const uint8_t value = raw[size_t(reg)];
+        chip.write(reg, here ? value : part == 4 ? uint8_t(value & 0xfe) : part == 6 ? uint8_t(0) : value); // as in sidWrite
+    } else if (reg < 0x17) {
+        const int there = int(std::clamp(((raw[0x15] & 7) | raw[0x16] << 3) + half * d.cutoff, 0., 2047.));
+        chip.update(0x15, uint8_t(there & 7));
+        chip.update(0x16, uint8_t(there >> 3));
+    } else {
+        chip.write(reg, raw[size_t(reg)]);
+    }
+}
+// Brings the chips in line with the settings. A partner joins as an exact copy, so nothing jumps.
+void Player::sidPair() {
+    const bool before = paired;
+    paired = set.dual.on && now->sid.recording.chips <= 1; // a tune for several SIDs is in stereo already
+    if (paired && !before) sids[1]->follow(*sids[0]);
+    else if (paired && set.dual.detune <= 0) for (int v = 0; v < sr::voices; ++v) sids[1]->alignOscillator(v, *sids[0]); // they have drifted apart
+    if (paired) { for (int side : {0, 1}) for (int r = 0; r < sr::registerCount; ++r) sidWriteSide(r, side); }
+    else if (before) for (int r = 0; r < sr::registerCount; ++r) sidWrite(0, r, regs[0][size_t(r)]);
 }
 void Player::sidChannel(int chip, int voice) {
     for (int r : {6, 4}) sidWrite(chip, voice * 7 + r, regs[size_t(chip)][size_t(voice * 7 + r)]);
@@ -185,11 +226,13 @@ void Player::sidChannel(int chip, int voice) {
 void Player::sidSeek(uint32_t target) {
     const auto& r = now->sid.recording;
     const int chips = std::clamp(r.chips, 1, 3);
-    for (int c = 0; c < chips; ++c) {
+    paired = set.dual.on && chips == 1;
+    for (int c = 0; c < (paired ? 2 : chips); ++c) {
         sids[size_t(c)]->configure(sidConfig());
         sids[size_t(c)]->reset();
         regs[size_t(c)].fill(0);
     }
+    if (paired) sids[1]->follow(*sids[0]);
     next = 0;
     cycle = 0;
     const auto before = uint32_t(.4 * r.config.clock());
@@ -228,10 +271,11 @@ int Player::sidRender(float* left, float* right, int samples) {
         cycles = std::min(cycles, r.cycles - cycle);
         if (next < w.size()) cycles = std::min(cycles, w[next].cycle - cycle);
         int made = 0;
-        for (int c = 0; c < chips; ++c) {
+        for (int c = 0; c < (paired ? 2 : chips); ++c) {
             made = sids[size_t(c)]->clock(cycles, scratch.data());
             if (!left) continue;
-            const float l = chips == 1 ? 1 : c == 0 ? .9f : c == 1 ? .35f : .7f, rr = chips == 1 ? 1 : c == 0 ? .35f : c == 1 ? .9f : .7f;
+            float l = chips == 1 ? 1 : c == 0 ? .9f : c == 1 ? .35f : .7f, rr = chips == 1 ? 1 : c == 0 ? .35f : c == 1 ? .9f : .7f;
+            if (paired) { l = float(.5 * (c ? 1 - set.dual.width : 1 + set.dual.width)); rr = 1 - l; }
             for (int i = 0; i < made; ++i) {
                 left[done + i] += scratch[size_t(i)] * (1 / 32768.f) * l;
                 right[done + i] += scratch[size_t(i)] * (1 / 32768.f) * rr;
@@ -246,8 +290,12 @@ int Player::sidRender(float* left, float* right, int samples) {
 // --- the Amiga --------------------------------------------------------------------------------
 
 // Four voices are as loud as on the Amiga. More of them share the room.
+double Player::panOf(int channel) const {
+    if (now->module.recording.channels <= pr::voices && std::abs(set.pan[size_t(channel)]) <= 1) return set.pan[size_t(channel)];
+    return int(pans[size_t(channel)]) / 128. - 1;
+}
 void Player::paulaPlace(int channel) {
-    const auto [l, r] = gains((int(pans[size_t(channel)]) / 128. - 1) * set.width);
+    const auto [l, r] = gains(panOf(channel) * set.width);
     const double loud = silent[size_t(channel)] ? 0 : std::sqrt(double(pr::voices) / std::max(pr::voices, now->module.recording.channels));
     paulas[size_t(channel / pr::voices)].setGains(channel % pr::voices, l * loud, r * loud);
 }
@@ -399,7 +447,7 @@ void Player::view(View& v) const {
     if (now && now->machine == Machine::C64) {
         v.regs = regs;
         v.is8580 = sidConfig().is8580;
-        for (size_t c = 0; c < 3; ++c) for (int i = 0; i < sr::voices; ++i) v.envelope[c][size_t(i)] = sids[c]->envelope(i);
+        for (size_t c = 0; c < 3; ++c) for (int i = 0; i < sr::voices; ++i) v.envelope[c][size_t(i)] = c == 0 && paired ? std::max(sids[0]->envelope(i), sids[1]->envelope(i)) : sids[c]->envelope(i);
     } else if (now) {
         v.led = output.isLed();
         const auto& slots = now->module.slots.slots;
@@ -411,7 +459,7 @@ void Player::view(View& v) const {
             p.active = chip.active(i);
             p.volume = chip.volume(i);
             p.period = float(chip.period(i));
-            p.pan = float(int(pans[size_t(c)]) / 128. - 1);
+            p.pan = float(panOf(c));
             p.slot = p.active && s.slot >= 0 && size_t(s.slot) < slots.size() ? s.slot : -1;
             p.position = float(chip.position(i));
             if (p.slot < 0) continue;

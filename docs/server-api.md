@@ -30,10 +30,10 @@ The player sends the token only to the scheme, host and port of the base address
 Every request names the player, its version and its system, for the server's statistics:
 
 ```
-User-Agent: ChipPlayer/0.3.3 (Android)
+User-Agent: ChipPlayer/0.4.0 (Android)
 ```
 
-The system is `Android`, `Linux`, `macOS` or `Windows`. Players inside a web page cannot change `User-Agent`. They send `X-ChipPlayer-Client: ChipPlayer/0.3.3 (Web)` or `(Samsung TV)` instead. A server for web pages on other hosts should name this header in `Access-Control-Allow-Headers`; if it does not, the player asks again without it. A server may ignore all this.
+The system is `Android`, `Linux`, `macOS` or `Windows`. Players inside a web page cannot change `User-Agent`. They send `X-ChipPlayer-Client: ChipPlayer/0.4.0 (Web)` or `(Samsung TV)` instead. A server for web pages on other hosts should name this header in `Access-Control-Allow-Headers`; if it does not, the player asks again without it. A server may ignore all this.
 
 ## `GET /v1/info`
 

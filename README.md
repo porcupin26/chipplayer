@@ -69,7 +69,10 @@ Some formats keep their samples in a second file, such as `mdat.title` and `smpl
 - Most SID tunes never end, so they play for three minutes and fade out. Set another length under **INFO**. A server can give the real one.
 - Click a voice's **ON** button, or on a phone the voice itself, to switch it off.
 - Drag the notes, or use the line below them, to move through the tune.
-- **CHIP** plays a tune on the other SID model. **MACHINE** selects the Amiga's output filter, and **WIDTH** how far left and right are apart.
+- **CHIP** plays a tune on the other SID model. **MACHINE** selects the Amiga's output filter.
+- **STEREO**, for C64 tunes, works as in SidReaper. **DUAL SID** plays the tune on two chips, one on each side. **DETUNE**, **PULSE** and **CUTOFF** set how far they differ, **WIDTH** how far they are apart, and **L C R** on each voice where it plays. A tune written for two or three SIDs is in stereo already.
+- For Amiga modules, **WIDTH** sets how far left and right are apart. With four voices you can also drag each voice's **PAN**.
+- On a phone or a TV, all stereo settings are under **INFO**, **STEREO...**. **PAN AS IN TUNE** there undoes your own panning.
 - Files packed with ZIP, gzip, LHA or PowerPacker open directly.
 
 | Key | |
@@ -114,7 +117,7 @@ tizen package -t wgt -s ChipPlayer -o "$PWD/dist" -- "$PWD/dist/tizen"
 
 Add `-DCHIPPLAYER_BUNDLE_TUNES=OFF` to leave out the bundled tunes.
 
-GitHub Actions builds all but the TV app on every push, and publishes a release for every tag such as `v0.3.3`. The version is in `CMakeLists.txt`.
+GitHub Actions builds all but the TV app on every push, and publishes a release for every tag such as `v0.4.0`. The version is in `CMakeLists.txt`.
 
 ### Website
 

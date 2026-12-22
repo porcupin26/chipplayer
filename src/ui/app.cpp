@@ -50,6 +50,14 @@ void App::loadSettings() {
     if (data.empty() || !core::Json::parse(std::string(data.begin(), data.end()), j)) return;
     settings.volume = std::clamp(j["volume"].num(settings.volume), 0., 1.);
     settings.width = std::clamp(j["width"].num(settings.width), 0., 1.);
+    const auto& dual = j["dualSid"];
+    settings.dual.on = dual["on"].truth();
+    settings.dual.detune = std::clamp(dual["detune"].num(settings.dual.detune), 0., 100.);
+    settings.dual.pulse = std::clamp(dual["pulse"].num(settings.dual.pulse), 0., 2000.);
+    settings.dual.cutoff = std::clamp(dual["cutoff"].num(settings.dual.cutoff), 0., 1000.);
+    settings.dual.width = std::clamp(dual["width"].num(settings.dual.width), 0., 1.);
+    for (size_t v = 0; v < settings.dual.side.size(); ++v) settings.dual.side[v] = player::Side(int(std::clamp(dual["side" + std::to_string(v + 1)].num(1), 0., 2.)));
+    for (size_t v = 0; v < settings.pan.size(); ++v) settings.pan[v] = std::clamp(j["pan" + std::to_string(v + 1)].num(player::Settings::ownPan), -1., player::Settings::ownPan);
     settings.sid = player::SidModel(int(std::clamp(j["sidModel"].num(0), 0., 2.)));
     settings.amiga = pr::Model(int(std::clamp(j["amigaModel"].num(0), 0., 2.)));
     settings.endless = std::clamp(j["endlessSeconds"].num(settings.endless), 30., 1800.);
@@ -64,6 +72,11 @@ void App::loadSettings() {
 void App::save() {
     auto j = core::Json::object();
     j.set("volume", settings.volume).set("width", settings.width).set("sidModel", int(settings.sid)).set("amigaModel", int(settings.amiga));
+    auto dual = core::Json::object();
+    dual.set("on", settings.dual.on).set("detune", settings.dual.detune).set("pulse", settings.dual.pulse).set("cutoff", settings.dual.cutoff).set("width", settings.dual.width);
+    for (size_t v = 0; v < settings.dual.side.size(); ++v) dual.set("side" + std::to_string(v + 1), int(settings.dual.side[v]));
+    j.set("dualSid", dual);
+    for (size_t v = 0; v < settings.pan.size(); ++v) if (settings.pan[v] <= 1) j.set("pan" + std::to_string(v + 1), settings.pan[v]);
     j.set("endlessSeconds", settings.endless).set("repeat", repeat).set("server", server.address()).set("serverToken", server.address().empty() ? "" : secret);
     j.set("bundle", bundle);
     if (library.empty()) j.set("folder", core::toUtf8(folder));
@@ -416,6 +429,7 @@ void App::open(const std::vector<fs::path>& paths) {
 bool App::back() {
     if (focus != Field::None) { setFocus(Field::None); return true; }
     if (removing) { removing = false; touchUp(); return true; }
+    if (stereoPage && tab == Tab::Info) { stereoPage = false; touchUp(); return true; }
     if (shape != Shape::Wide && page == Page::Player) { page = Page::Tunes; touchUp(); return true; }
     if (tab != Tab::Info && !items.empty() && items[0].name == "..") { choose(0); return true; }
     if (tab == Tab::Server && !serverQuery.empty()) { search.clear(); listServer(serverPath); return true; }

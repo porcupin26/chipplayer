@@ -161,7 +161,65 @@ void App::drawList(Canvas& c, Rect in) {
     }
 }
 
+void App::stepper(Canvas& c, Rect r, const std::string& label, const std::string& text, std::function<void(int)> action) {
+    const auto& t = theme();
+    c.text({r.x, r.y, r.w - 146, r.h}, label, 12, t.text, Font::Mono);
+    screenButton(c, {r.right() - 142, r.y, 38, r.h}, "-", [action] { action(-1); });
+    c.text({r.right() - 102, r.y, 62, r.h}, text, 12, t.bright, Font::Mono, Align::Center);
+    screenButton(c, {r.right() - 38, r.y, 38, r.h}, "+", [action] { action(1); });
+}
+
+// Everything about stereo that the panels have, and for screens without room for those
+void App::drawStereoPage(Canvas& c, Rect in) {
+    const auto& t = theme();
+    const double h = big ? 32 : 22, w = std::min(in.w - 16, 360.), step = std::min(h + 6, (in.h - 12) / 6);
+    Rect r{in.x + 8, in.y + 8, w, std::min(h, step - 2)};
+    const auto number = [](double v) { return std::to_string(int(std::lround(v))); };
+    listArea = {};
+    screenButton(c, {r.x, r.y, 70, r.h}, "BACK", [this] { stereoPage = false; });
+    const auto row = [&](const std::string& label, double& value, double by, double high, const std::string& text) {
+        r.y += step;
+        stepper(c, r, label, text, [this, v = &value, by, high](int way) { *v = std::clamp(std::round(*v / by + way) * by, 0., high); changed(); });
+    };
+    if (!c64()) {
+        row("WIDTH", settings.width, .1, 1, number(settings.width * 100) + "%");
+        if (channels() > pr::voices) { c.text({r.x, r.y + step, w, r.h}, "This module places its voices", 12, t.text, Font::Mono); return; }
+        const bool own = std::all_of(settings.pan.begin(), settings.pan.end(), [](double p) { return p > 1; });
+        screenButton(c, {r.right() - 142, in.y + 8, 142, r.h}, "PAN AS IN TUNE", [this] { settings.pan.fill(player::Settings::ownPan); changed(); }, own);
+        for (int i = 0; i < pr::voices; ++i) {
+            const double pan = settings.pan[size_t(i)] <= 1 ? settings.pan[size_t(i)] : double(view.ports[size_t(i)].pan); // the tune's own
+            const int side = int(std::lround(pan * 100));
+            r.y += step;
+            stepper(c, r, "PAN " + std::to_string(i + 1), side ? (side < 0 ? "L" : "R") + std::to_string(std::abs(side)) : "C", [this, i, pan](int way) {
+                settings.pan[size_t(i)] = std::clamp(std::round(pan * 10 + way) / 10, -1., 1.);
+                changed();
+            });
+        }
+        return;
+    }
+    auto& d = settings.dual;
+    if (ownStereo()) { c.text({r.x, r.y + step, w, r.h}, "This tune is in stereo already", 12, t.text, Font::Mono); return; }
+    screenButton(c, {r.right() - 142, r.y, 142, r.h}, d.on ? "DUAL SID IS ON" : "DUAL SID IS OFF", [this] { settings.dual.on = !settings.dual.on; changed(); }, d.on);
+    row("DETUNE", d.detune, 2, 100, number(d.detune) + " ct");
+    row("PULSE", d.pulse, 50, 2000, number(d.pulse));
+    row("CUTOFF", d.cutoff, 25, 1000, number(d.cutoff));
+    row("WIDTH", d.width, .1, 1, number(d.width * 100) + "%");
+    r.y += step;
+    const double each = (w + 6) / sr::voices;
+    for (int i = 0; i < sr::voices; ++i) {
+        const char* const names[] = {"LEFT", "BOTH", "RIGHT"};
+        const int side = int(d.side[size_t(i)]);
+        screenButton(c, {r.x + i * each, r.y, each - 6, r.h}, std::to_string(i + 1) + ": " + names[side], [this, i, side] {
+            const int next = side == 1 ? 0 : side == 0 ? 2 : 1; // both, left, right
+            settings.dual.side[size_t(i)] = player::Side(next);
+            if (next != 1) settings.dual.on = true;
+            changed();
+        }, d.on && side != 1);
+    }
+}
+
 void App::drawInfo(Canvas& c, Rect in) {
+    if (stereoPage) { drawStereoPage(c, in); return; }
     const auto& t = theme();
     const double x = in.x + 8, w = in.w - 16, h = big ? 32 : 20;
     double y = in.y + 8;
@@ -198,6 +256,8 @@ void App::drawInfo(Canvas& c, Rect in) {
     c.text({x + 38, y, 64, h}, clockText(settings.endless), 12, t.bright, Font::Mono, Align::Center);
     screenButton(c, {x + 106, y, 34, h}, "+", [=] { change(settings.endless >= 60 ? 60 : 30); });
     if (platform.hasAbout()) screenButton(c, {in.right() - 78, y, 70, h}, "ABOUT", [this] { platform.about(); });
+    y += h + 6;
+    screenButton(c, {x, y, w, h}, "STEREO...", [this] { stereoPage = true; listScroll = 0; });
     y += h + 8;
     c.line(in.x + 4, y, in.right() - 4, y, t.border);
     y += 4;

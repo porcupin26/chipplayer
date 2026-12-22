@@ -6,7 +6,7 @@
 namespace ui {
 namespace {
 constexpr double pi = 3.14159265358979323846;
-constexpr uint32_t red = 0xe58a7c, green = 0x94d995, yellow = 0xd5dc86, blue = 0x9c92e0, orange = 0xe09a56, violet = 0xc3a0ec;
+constexpr uint32_t red = 0xe58a7c, green = 0x94d995, yellow = 0xd5dc86, blue = 0x9c92e0, orange = 0xe09a56, violet = 0xc3a0ec, pink = 0xd58fc4;
 constexpr double knobStart = .75 * pi, knobSweep = 1.5 * pi;
 
 void waveIcon(Canvas& c, Rect r, int wave, Color color, double thickness = 1.8) {
@@ -80,6 +80,16 @@ void App::knob(Canvas& c, double cx, double cy, double radius, double v, double 
     const double a = knobStart + knobSweep * v;
     c.line(cx + std::cos(a) * radius * .35, cy + std::sin(a) * radius * .35, cx + std::cos(a) * (radius - 1.5), cy + std::sin(a) * (radius - 1.5), t.cream, radius > 20 ? 3 : 2.2);
     if (!text.empty()) c.text({cx - w / 2, cy + radius + 6, w, 13}, text, 11, t.cream, Font::Regular, Align::Center);
+}
+
+void App::dial(Canvas& c, double cx, double cy, double radius, double& value, double low, double high, Color color, const std::string& label, const std::string& text, bool idle) {
+    knob(c, cx, cy, radius, (value - low) / (high - low), low < 0 ? .5 : 0, idle ? Color(theme().dim) : color, label, text);
+    const auto from = std::make_shared<std::pair<double, double>>(-1, 0); // where the drag began, and with what
+    sliders.push_back({{cx - radius - 12, cy - radius - 20, 2 * radius + 24, 2 * radius + 42}, [this, from, low, high, v = &value](double, double y) {
+        if (from->first < 0) *from = {y, *v};
+        *v = std::clamp(from->second + (from->first - y) / 140 * (high - low), low, high);
+        player.apply(settings);
+    }});
 }
 
 void App::rainbow(Canvas& c, double x, double y, double size) {
@@ -319,7 +329,13 @@ void App::drawSidVoice(Canvas& c, Rect p, int i, bool live) {
     if (!live) {
         c.text({p.x + 10, p.y + 5, 48, 14}, "VOICE", 10, t.muted, Font::Bold, Align::Center);
         c.text({p.x + 10, p.y + 18, 48, 36}, std::to_string(i + 1), 30, silent ? Color(t.dim) : color, Font::Bold, Align::Center);
-        button(c, {p.x + 10, p.y + 60, 48, 20}, silent ? "OFF" : "ON", [this, i] { player.mute(i, !player.muted(i)); }, !silent, color);
+        button(c, {p.x + 10, p.y + 56, 48, 20}, silent ? "OFF" : "ON", [this, i] { player.mute(i, !player.muted(i)); }, !silent, color);
+        if (i < sr::voices && !ownStereo())
+            segments(c, {p.x + 10, p.y + 80, 48, 14}, {"L", "C", "R"}, settings.dual.on ? int(settings.dual.side[size_t(i)]) : -1, pink, [this, i](int side) {
+                settings.dual.side[size_t(i)] = player::Side(side);
+                if (side != int(player::Side::Both)) settings.dual.on = true;
+                changed();
+            });
         const auto title = [&](double x, const char* text) { c.text({x, p.y + 4, 100, 14}, text, 10.5, color, Font::Bold); };
         title(p.x + 72, "WAVEFORM"); title(waveBox.x + 2, "SHAPE"); title(p.right() - 456, "PITCH"); title(p.right() - 356, "ENVELOPE");
         for (double x : {p.x + 290, p.right() - 464, p.right() - 364}) c.line(x, p.y + 8, x, p.bottom() - 8, Color(0x000000, .35f));
@@ -438,6 +454,13 @@ void App::drawPaulaVoice(Canvas& c, Rect p, int i, bool live) {
         title(p.x + 74, "SAMPLE"); title(p.x + 422, "PITCH"); title(p.x + 484, "LEVEL"); title(waveBox.x + 2, "SHAPE");
         for (double x : {412., 602.}) c.line(p.x + x, p.y + 8, p.x + x, p.bottom() - 8, Color(0x000000, .35f));
         for (const auto& r : {sampleBox, nameBox, waveBox}) c.round(r, 3, t.pit);
+        if (channels() > pr::voices) return;
+        const auto from = std::make_shared<std::pair<double, double>>(-1, 0);
+        sliders.push_back({{p.x + 540, p.y + 18, 54, p.h - 20}, [this, i, from](double, double y) { // PAN
+            if (from->first < 0) *from = {y, view.ports[size_t(i)].pan};
+            else if (std::abs(from->first - y) > 2) settings.pan[size_t(i)] = std::clamp(from->second + (from->first - y) / 70, -1., 1.);
+            player.apply(settings);
+        }});
         return;
     }
     const auto& v = view.ports[size_t(i)];
@@ -524,9 +547,10 @@ void App::drawSidChip(Canvas& c, bool live) {
     const int cutoff = (g[21] & 7) | g[22] << 3, resonance = g[23] >> 4;
     const bool lp = g[24] & 16, bp = g[24] & 32, hp = g[24] & 64, routed = g[23] & 15;
     const bool wide = shape == Shape::Wide;
-    const Rect all = chipArea, f = wide ? Rect{all.x, all.y, all.w - 348, all.h} : Rect{all.x, all.y, all.w * .56, all.h};
-    const Rect m{f.right() + 6, all.y, all.right() - f.right() - 6, all.h};
-    const Rect curve{f.x + 10, f.y + 22, wide ? 240. : f.w - 88, f.h - 30};
+    const Rect all = chipArea, f = wide ? Rect{all.x, all.y, all.w - 588, all.h} : Rect{all.x, all.y, all.w * .56, all.h};
+    if (wide && !live) drawSidStereo(c, {f.right() + 6, all.y, 286, all.h});
+    const Rect m{wide ? f.right() + 298 : f.right() + 6, all.y, all.right() - f.right() - (wide ? 298 : 6), all.h};
+    const Rect curve{f.x + 10, f.y + 22, wide ? f.w - 250 : f.w - 88, f.h - 30};
     const auto model = [this](int i) { settings.sid = player::SidModel(i); changed(); };
     if (!live) {
         panel(c, f, "FILTER", yellow);
@@ -577,13 +601,26 @@ void App::drawSidChip(Canvas& c, bool live) {
         return;
     }
     const std::pair<const char*, bool> modes[] = {{"LP", lp}, {"BP", bp}, {"HP", hp}, {"3 OFF", (g[24] & 128) != 0}, {"EXT", (g[23] & 8) != 0}};
-    for (int i = 0; i < 5; ++i) lamp(c, {f.x + 262, f.y + 20 + i * 24.5, 52, 21}, modes[i].first, modes[i].second, yellow);
-    knob(c, f.x + 380, f.y + 82, 27, reg, 0, yellow, "CUTOFF", std::to_string(cutoff));
-    knob(c, f.x + 470, f.y + 82, 19, resonance / 15., 0, yellow, "RESONANCE", std::to_string(resonance));
-    knob(c, f.x + 550, f.y + 82, 19, (g[24] & 15) / 15., 0, orange, "VOLUME", std::to_string(g[24] & 15));
+    for (int i = 0; i < 5; ++i) lamp(c, {f.right() - 230, f.y + 20 + i * 24.5, 48, 21}, modes[i].first, modes[i].second, yellow);
+    knob(c, f.right() - 143, f.y + 82, 22, reg, 0, yellow, "CUTOFF", std::to_string(cutoff));
+    knob(c, f.right() - 81, f.y + 82, 15, resonance / 15., 0, yellow, "RES", std::to_string(resonance));
+    knob(c, f.right() - 30, f.y + 82, 15, (g[24] & 15) / 15., 0, orange, "VOLUME", std::to_string(g[24] & 15));
     c.text({m.x + 22, m.y + 38, 108, 13}, view.is8580 ? "CSG 8580R5" : "MOS 6581", 12, 0xd0d0c8, Font::Mono);
     c.text({m.x + 22, m.y + 51, 108, 12}, view.is8580 ? "1988  HMOS-II" : "1984  NMOS", 9.5, 0x909088, Font::Mono);
     for (int i = 0; i < 2; ++i) bar(c, {m.x + 12, m.y + 114 + i * 13., m.w - 24, 8}, (20 * std::log10(std::max(1e-4, double(view.peak[i]))) + 48) / 48, t.groove, green);
+}
+
+void App::drawSidStereo(Canvas& c, Rect s) {
+    auto& d = settings.dual;
+    panel(c, s, "STEREO", pink);
+    if (ownStereo()) { c.text({s.x + 10, s.y + 50, s.w - 20, 40}, "This tune is in stereo already", 12, theme().muted, Font::Regular, Align::Center); return; }
+    button(c, {s.right() - 94, s.y + 7, 84, 20}, "DUAL SID", [this] { settings.dual.on = !settings.dual.on; changed(); }, d.on, pink);
+    const double y = s.y + 86, step = (s.w - 20) / 4, x = s.x + 10 + step / 2;
+    const auto number = [](double v) { return std::to_string(int(std::lround(v))); };
+    dial(c, x, y, 18, d.detune, 0, 100, pink, "DETUNE", number(d.detune) + " ct", !d.on);
+    dial(c, x + step, y, 18, d.pulse, 0, 2000, pink, "PULSE", number(d.pulse), !d.on);
+    dial(c, x + 2 * step, y, 18, d.cutoff, 0, 1000, pink, "CUTOFF", number(d.cutoff), !d.on);
+    dial(c, x + 3 * step, y, 18, d.width, 0, 1, pink, "WIDTH", number(d.width * 100) + "%", !d.on);
 }
 
 void App::drawPaulaChip(Canvas& c, bool live) {
@@ -597,13 +634,7 @@ void App::drawPaulaChip(Canvas& c, bool live) {
         panel(c, all, "MACHINE", violet);
         segments(c, wide ? Rect{all.x + 80, all.y + 34, 230, 24} : Rect{all.x + 10, all.y + 24, all.w - 84, 22}, {"A500", "A1200", "DIRECT"}, int(settings.amiga), violet,
                  [this](int i) { settings.amiga = pr::Model(i); changed(); });
-        knob(c, widthX, knobY, wide ? 16 : 13, settings.width, 0, violet, "WIDTH", std::to_string(int(std::lround(settings.width * 100))) + "%");
-        const auto from = std::make_shared<std::pair<double, double>>(-1, 0); // where the drag began, and with what
-        sliders.push_back({{widthX - 28, all.y, 56, all.h}, [this, from](double, double y) {
-            if (from->first < 0) *from = {y, settings.width};
-            settings.width = std::clamp(from->second + (from->first - y) / 140, 0., 1.);
-            player.apply(settings);
-        }});
+        dial(c, widthX, knobY, wide ? 16 : 13, settings.width, 0, 1, violet, "WIDTH", std::to_string(int(std::lround(settings.width * 100))) + "%");
         if (!wide) return;
         c.text({all.x + 10, all.y + 34, 62, 24}, "OUTPUT", 10.5, t.muted, Font::Bold);
         c.text({levels.x, all.y + 16, 80, 14}, "LEVEL", 10.5, t.muted, Font::Bold);
