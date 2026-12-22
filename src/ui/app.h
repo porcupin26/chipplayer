@@ -144,6 +144,7 @@ private:
 
     const Theme& theme() const;
     bool c64() const;
+    bool arcade() const;
     void layout();
     void touchUp() { dirty = true; }
 
@@ -186,6 +187,13 @@ private:
     void drawSidVoice(Canvas&, Rect, int channel, bool live);
     void drawPaulaVoice(Canvas&, Rect, int channel, bool live);
     void drawSmallVoice(Canvas&, Rect, int channel, bool live);
+    int fmChip(int channel) const;
+    void drawFmVoice(Canvas&, Rect, int channel, bool live);
+    void drawFmWave(Canvas&, Rect, int channel);
+    void drawAlgorithm(Canvas&, Rect, int channel);
+    void drawFmChip(Canvas&, bool live);
+    void joystick(Canvas&, double x, double y, double size);
+    void logo(Canvas&, double x, double y, double size); // of the machine that plays, in a square
     void drawSidWave(Canvas&, Rect, int channel);
     void drawSample(Canvas&, Rect, int slot, Color);
     void drawSampleWave(Canvas&, Rect, int channel, Color);

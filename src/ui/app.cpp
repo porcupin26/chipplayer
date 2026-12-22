@@ -21,6 +21,9 @@ constexpr Theme breadbin{0x1c1916, 0x35302a, 0x2a2621, 0x14110f, 0x4a443b, 0x171
 // The grey case of the computer around screens in the colours of its Workbench
 constexpr Theme workbench{0x1b1c1f, 0x3a3b3f, 0x2d2e32, 0x131417, 0x505258, 0x17181b, 0xf0efe8, 0xa9a9a6, 0x6c6d70,
                           0x0055aa, 0x9cc0e8, 0xc4daf4, 0xffffff, 0x003f80, {0xf07a68, 0x8ed68a, 0xe8cf62, 0x70c8e0}, 4, 0xffffff, 0xffa040, 0xff9a3c};
+// A cabinet in a dark hall
+constexpr Theme cabinet{0x0e0e13, 0x2c2c37, 0x1f1f28, 0x0b0b10, 0x474757, 0x0a0a10, 0xf4f1fa, 0xa09fb4, 0x62617a,
+                        0x1b0b34, 0xc23a86, 0xf59ccb, 0xffffff, 0x120624, {0x5fd4f0, 0xffc24a, 0xff6fae, 0x7de88f}, 4, 0x7de8b0, 0xff8fc4, 0xffc24a};
 constexpr double deskW = 1320, deskH = 850;
 const char* const projectServer = "https://chipplayer.dsys.org"; // the project's own, see README.md
 }
@@ -39,7 +42,8 @@ App::App(Platform& p, player::Player& pl, const fs::path& file, const fs::path& 
 }
 App::~App() { save(); }
 
-const Theme& App::theme() const { return c64() ? breadbin : workbench; }
+const Theme& App::theme() const { return c64() ? breadbin : arcade() ? cabinet : workbench; }
+bool App::arcade() const { return shown && shown->machine == player::Machine::Arcade; }
 bool App::c64() const { return !shown || shown->machine == player::Machine::C64; }
 
 // --- settings ------------------------------------------------------------------------------

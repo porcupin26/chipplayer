@@ -112,6 +112,23 @@ int main(int argc, char** argv) {
             }
         }
         CHECK(desk.asked > 0);
+        { // the arcade's panels, in every shape
+            const auto vgm = tunes::vgm();
+            CHECK(core::writeFile(folder / "sub" / "arcade.vgm", vgm.data(), vgm.size()));
+            app.open({folder / "sub" / "arcade.vgm"});
+            CHECK(wait(app, [&] { return player.current() && player.current()->machine == player::Machine::Arcade; }));
+            for (const auto& [w, h, scale] : {std::tuple{1320, 850, 1.}, {1080, 2340, 2.6}, {2340, 1080, 2.6}, {340, 340, 1.}}) {
+                app.resize(w, h, scale);
+                app.showPlayer();
+                player.render(out.data(), 480);
+                app.tick(now());
+                CHECK(colours(app.paint()) > 50);
+                for (double y = 3; y < h; y += 17 * scale) for (double x = 3; x < w; x += w / 11.) { app.mouseDown(x, y); app.mouseUp(); app.tick(now()); app.paint(); }
+            }
+            app.open({folder});
+            app.choose(3);
+            CHECK(wait(app, [&] { return player.current() && player.current()->machine == player::Machine::C64; }));
+        }
         { // DUAL SID, by its button, and a later start knows it
             app.resize(1320, 850, 1);
             app.tick(now());

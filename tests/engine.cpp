@@ -146,6 +146,58 @@ int main() {
         p.apply({});
     }
 
+    // The arcade: a VGM file for the YM2151
+    for (int c = 0; c < 16; ++c) p.mute(c, false);
+    CHECK(load(p, source("test.vgm", tunes::vgm())));
+    if (const auto s = p.current()) {
+        CHECK(s->machine == player::Machine::Arcade && s->title == "Test tone" && s->author == "Somebody" && s->released == "A game, 1987" && s->format == "YM2151, A system");
+        CHECK(!s->ended && std::abs(s->length - 1.5 - player::fadeSeconds) < .01 && s->recorded > s->length); // the loop twice, and the fade
+        CHECK(s->channels.size() == 8 && s->channels[0].notes.size() >= 3 && s->channels[2].notes.empty());
+        if (!s->channels[0].notes.empty() && !s->channels[1].notes.empty()) {
+            const auto a = s->channels[0].notes[0], b = s->channels[1].notes[0];
+            CHECK(std::abs(a.pitch - 69) < .01 && a.start == 0 && std::abs(a.end - .5) < .01 && std::abs(b.pitch - 81) < .01 && std::abs(b.start - .5) < .01);
+        }
+        const auto pitch = [](const std::vector<float>& v, size_t side) { // rising crossings of zero in a second
+            int n = 0;
+            for (size_t i = side + 2; i < v.size(); i += 2) n += v[i - 2] <= 0 && v[i] > 0;
+            return n / (double(v.size()) / 2 / 48000);
+        };
+        const auto side = [](const std::vector<float>& v, size_t from) { double e = 0; for (size_t i = from; i < v.size(); i += 2) e += v[i] * v[i]; return std::sqrt(e / double(v.size() / 2)); };
+        p.seek(.05);
+        play(p, .05);
+        const auto first = play(p, .3);
+        CHECK(std::abs(pitch(first, 0) - 440) < 8 && side(first, 0) > .02 && side(first, 1) < 1e-4);
+        p.seek(.6);
+        play(p, .05);
+        const auto second = play(p, .2);
+        CHECK(std::abs(pitch(second, 1) - 880) < 12 && side(second, 1) > .02 && side(second, 0) < side(second, 1) / 50);
+        player::View v;
+        p.view(v);
+        CHECK(!v.fm[0].key[0] && v.fm[0].key[1] && v.fm[0].level[1][0] > .5f && v.stereo);
+        p.mute(1, true);
+        play(p, .02);
+        CHECK(loudness(play(p, .05)) < 1e-4);
+        p.mute(1, false);
+        // The loop: the same half second again
+        p.seek(1.1);
+        play(p, .05);
+        const auto again = play(p, .2);
+        CHECK(std::abs(pitch(again, 1) - 880) < 12);
+    }
+    {
+        const auto whole = tunes::vgm();
+        for (size_t cut = 3; cut < whole.size(); cut += 7) { auto m = whole; m.resize(cut); load(p, source("cut.vgm", m)); }
+        uint32_t seed = 5;
+        for (int i = 0; i < 300; ++i) { // any byte may be wrong
+            auto m = whole;
+            for (int k = 0; k < 4; ++k) { seed = seed * 1664525 + 1013904223; m[(seed >> 8) % m.size()] = uint8_t(seed >> 24); }
+            if (load(p, source("odd.vgm", m))) play(p, .02);
+        }
+        auto other = whole;
+        for (int i = 0; i < 4; ++i) { other[size_t(0x0c + i)] = other[size_t(0x30 + i)]; other[size_t(0x30 + i)] = 0; }
+        CHECK(!load(p, source("psg.vgm", other)));
+    }
+
     // Things that are not tunes
     CHECK(!load(p, source("x.sid", {1, 2, 3})));
     CHECK(!p.playing() && !p.loading() && !p.current());

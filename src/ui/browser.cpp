@@ -181,6 +181,7 @@ void App::drawStereoPage(Canvas& c, Rect in) {
         r.y += step;
         stepper(c, r, label, text, [this, v = &value, by, high](int way) { *v = std::clamp(std::round(*v / by + way) * by, 0., high); changed(); });
     };
+    if (arcade()) { c.text({r.x, r.y + step, w, r.h}, "Arcade tunes are in stereo already", 12, t.text, Font::Mono); return; }
     if (!c64()) {
         row("WIDTH", settings.width, .1, 1, number(settings.width * 100) + "%");
         if (channels() > pr::voices) { c.text({r.x, r.y + step, w, r.h}, "This module places its voices", 12, t.text, Font::Mono); return; }

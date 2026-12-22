@@ -37,6 +37,7 @@ void Player::prepare(double sampleRate) {
     rate = sampleRate;
     for (auto& s : sids) s->prepare(rate, {});
     output.prepare(rate);
+    board.prepare(rate);
     scratch.assign(8192, 0);
 }
 
@@ -53,6 +54,7 @@ void Player::open(std::shared_ptr<const Source> next, int number) {
     stopWorker();
     {
         std::lock_guard<std::mutex> guard(lock);
+        board.open(nullptr); // it reads from the song
         now.reset();
         for (auto& p : paulas) p.reset();
         output.reset();
@@ -118,7 +120,12 @@ bool Player::poll() {
     song = s;
     std::lock_guard<std::mutex> guard(lock);
     if (now && now->machine == Machine::Amiga) kept.push_back(now);
+    const double was = place;
     now = s;
+    if (s->machine == Machine::Arcade) {
+        board.open(&s->arcade);
+        if (!first) board.seek(uint32_t(was * ar::tickRate));
+    }
     if (first) {
         restart(0);
         running = true;
@@ -147,14 +154,16 @@ void Player::restart(double seconds) {
     place = seconds;
     gain = 0; // comes in softly
     if (now->machine == Machine::C64) sidSeek(now->sid.recording.start + uint32_t(seconds * now->sid.recording.config.clock()));
+    else if (now->machine == Machine::Arcade) board.seek(uint32_t(seconds * ar::tickRate));
     else paulaSeek(seconds * now->module.recording.clock());
 }
 void Player::mute(int channel, bool on) {
     std::lock_guard<std::mutex> guard(lock);
     silent[size_t(channel)] = on;
+    if (channel < ar::maxOpms * ar::opmVoices) board.mute(channel, on);
     if (!now) return;
     if (now->machine == Machine::C64) { if (channel < 9) sidChannel(channel / 3, channel % 3); }
-    else paulaPlace(channel);
+    else if (now->machine == Machine::Amiga) paulaPlace(channel);
 }
 void Player::apply(const Settings& next) {
     std::lock_guard<std::mutex> guard(lock);
@@ -162,7 +171,7 @@ void Player::apply(const Settings& next) {
     output.setModel(set.amiga);
     if (!now) return;
     if (now->machine == Machine::C64) { for (auto& s : sids) s->configure(sidConfig()); sidPair(); }
-    else for (int c = 0; c < now->module.recording.channels; ++c) paulaPlace(c);
+    else if (now->machine == Machine::Amiga) for (int c = 0; c < now->module.recording.channels; ++c) paulaPlace(c);
 }
 
 // --- the C64 ---------------------------------------------------------------------------------
@@ -417,6 +426,8 @@ void Player::render(float* out, int frames) {
         if (now->machine == Machine::C64) {
             made = sidRender(mix[0].data(), mix[1].data(), n);
             if (made <= 0) { over = true; running = false; return; }
+        } else if (now->machine == Machine::Arcade) {
+            board.render(mix[0].data(), mix[1].data(), n);
         } else {
             paulaRender(mix[0].data(), mix[1].data(), n);
         }
@@ -448,6 +459,17 @@ void Player::view(View& v) const {
         v.regs = regs;
         v.is8580 = sidConfig().is8580;
         for (size_t c = 0; c < 3; ++c) for (int i = 0; i < sr::voices; ++i) v.envelope[c][size_t(i)] = c == 0 && paired ? std::max(sids[0]->envelope(i), sids[1]->envelope(i)) : sids[c]->envelope(i);
+    } else if (now && now->machine == Machine::Arcade) {
+        v.fmVibrato = board.vibrato();
+        v.fmTremolo = board.tremolo();
+        for (int c = 0; c < now->arcade.opms; ++c) {
+            auto& f = v.fm[size_t(c)];
+            f.regs = board.registers(c);
+            for (int i = 0; i < ar::opmVoices; ++i) {
+                f.key[size_t(i)] = board.keyed(c, i);
+                for (int op = 0; op < ar::operators; ++op) f.level[size_t(i)][size_t(op)] = board.level(c, i, op);
+            }
+        }
     } else if (now) {
         v.led = output.isLed();
         const auto& slots = now->module.slots.slots;

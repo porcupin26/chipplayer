@@ -1,4 +1,5 @@
 #include "player/song.h"
+#include "amiga/tracker.h"
 #include "core/files.h"
 #include <algorithm>
 #include <cmath>
@@ -94,6 +95,62 @@ void paulaNotes(Song& s) {
     while (s.channels.size() > pr::voices && s.channels.back().notes.empty()) s.channels.pop_back();
 }
 
+// From the registers alone: how the envelopes run decides when a note can no longer be heard.
+void opmNotes(Song& s) {
+    const auto& t = s.arcade;
+    s.channels.resize(size_t(t.opms * ar::opmVoices));
+    std::vector<Roll> rolls;
+    for (auto& c : s.channels) rolls.emplace_back(c);
+    struct Voice { bool on = false, struck = false; double fall[ar::operators] = {}; }; // of the envelope, in steps of 3/32 dB
+    std::vector<Voice> voices(s.channels.size());
+    std::array<std::array<uint8_t, 256>, ar::maxOpms> regs{};
+    const double perSecond = t.clock / 64 / 3; // steps of the envelope generator
+    double now = 0;
+    const auto show = [&](double at) {
+        for (size_t v = 0; v < voices.size(); ++v) {
+            auto& voice = voices[v];
+            const auto& r = regs[v / ar::opmVoices];
+            const int n = int(v % ar::opmVoices);
+            int least = 1024;
+            for (int op = 0; op < ar::operators; ++op) {
+                if (!ar::isCarrier(r[size_t(0x20 + n)] & 7, op)) continue;
+                const int decay = r[size_t(ar::operatorRegister(0xa0, op, n))] & 31, second = r[size_t(ar::operatorRegister(0xc0, op, n))] & 31, sustain = r[size_t(ar::operatorRegister(0xe0, op, n))] >> 4;
+                const int keys = (r[size_t(0x28 + n)] >> 2 & 31) >> (3 - (r[size_t(ar::operatorRegister(0x80, op, n))] >> 6));
+                const auto speed = [&](int rate) { const int e = std::min(63, 2 * rate + keys); return rate ? perSecond * std::exp2((e >> 2) - 11) * (4 + (e & 3)) / 8 : 0; };
+                double left = at - now, &fall = voice.fall[op];
+                const double knee = sustain == 15 ? 992 : sustain * 32, first = speed(decay);
+                if (fall < knee && first > 0) { const double needs = std::min(left, (knee - fall) / first); fall += needs * first; left -= needs; }
+                if (fall >= knee) fall += left * speed(second);
+                least = std::min(least, int(fall) + (r[size_t(ar::operatorRegister(0x60, op, n))] & 127) * 8);
+            }
+            const float level = std::clamp(1 - float(least) / 640, 0.f, 1.f);
+            rolls[v].tick(at, voice.on && level > .1f, voice.struck, float(ar::opmPitch(r.data(), n, t.clock)), level, n == 7 && r[0x0f] & 0x80);
+            voice.struck = false;
+        }
+        now = at;
+    };
+    std::vector<double> gaps;
+    const double finest = 1 / 240.;
+    for (size_t i = 0; i < t.writes.size();) {
+        const double at = t.writes[i].time / ar::tickRate;
+        while (at - now > .05) show(now + .02); // so that a long note fades while nothing is written
+        for (; i < t.writes.size() && t.writes[i].time / ar::tickRate < at + finest; ++i) {
+            const auto& w = t.writes[i];
+            if (w.chip >= t.opms) continue;
+            regs[w.chip][w.reg] = w.value;
+            if (w.reg != 8) continue;
+            auto& v = voices[size_t(w.chip * ar::opmVoices + (w.value & 7))];
+            const bool on = w.value & 0x78;
+            if (on && !v.on) { v.struck = true; std::fill(std::begin(v.fall), std::end(v.fall), 0.); }
+            v.on = on;
+        }
+        if (at > now) gaps.push_back(at - now);
+        show(at);
+    }
+    for (auto& r : rolls) r.close(t.end / ar::tickRate);
+    if (!gaps.empty()) { std::nth_element(gaps.begin(), gaps.begin() + std::ptrdiff_t(gaps.size() / 2), gaps.end()); s.rate = 1 / gaps[gaps.size() / 2]; }
+}
+
 bool looksLikeSid(const Source& f) {
     return f.data.size() > 0x76 && (!std::memcmp(f.data.data(), "PSID", 4) || !std::memcmp(f.data.data(), "RSID", 4));
 }
@@ -131,6 +188,29 @@ std::string loadSong(const Source& from, const LoadOptions& o, Song& s, core::Pr
         if (!sr::analyseTune(from.data, o.song, run, s.sid, progress, o.partial ? o.every : 0, o.partial ? std::function<void(sr::TuneAnalysis&&)>(part) : nullptr))
             return s.sid.error.empty() ? "The tune cannot be played." : s.sid.error;
         finish(s, true);
+        return {};
+    }
+
+    std::vector<uint8_t> plain;
+    const bool packed = from.data.size() > 2 && from.data[0] == 0x1f && from.data[1] == 0x8b && pr::unpack(from.data, plain); // .vgz
+    if (const auto& vgm = packed ? plain : from.data; ar::isVgm(vgm)) {
+        s.machine = Machine::Arcade;
+        auto& t = s.arcade;
+        if (const auto error = ar::readVgm(vgm, t); !error.empty()) return error;
+        s.title = !from.title.empty() ? from.title : core::cleanUtf8(t.title.empty() ? core::plainName(from.name).first : t.title);
+        s.author = !from.author.empty() ? from.author : core::cleanUtf8(t.author);
+        s.released = core::cleanUtf8(t.game + (t.date.empty() || t.game.empty() ? "" : ", ") + t.date);
+        s.format = (t.opms > 1 ? "2 x YM2151" : "YM2151") + (t.system.empty() ? "" : ", " + core::cleanUtf8(t.system));
+        if (!t.silent.empty()) {
+            s.remark = "stays silent: ";
+            for (size_t i = 0; i < t.silent.size(); ++i) s.remark += (i ? ", " : "") + t.silent[i];
+        }
+        t.gain = ar::evenGain(t);
+        s.recorded = t.end / ar::tickRate;
+        s.ended = !t.loops;
+        s.complete = true;
+        s.length = t.length / ar::tickRate + (t.loops ? fadeSeconds : 0);
+        opmNotes(s);
         return {};
     }
 

@@ -120,6 +120,12 @@ void App::ball(Canvas& c, double x, double y, double radius) {
         }
 }
 
+void App::logo(Canvas& c, double x, double y, double size) {
+    if (c64()) rainbow(c, x, y, size);
+    else if (arcade()) joystick(c, x, y, size);
+    else ball(c, x + size / 2, y + size / 2, size / 2);
+}
+
 // --- the top ------------------------------------------------------------------------------------
 
 void App::drawHeader(Canvas& c) {
@@ -130,15 +136,15 @@ void App::drawHeader(Canvas& c) {
     const std::string title = shown ? shown->title : "ChipPlayer";
     std::string more;
     const auto add = [&](const std::string& s) { if (!s.empty()) more += (more.empty() ? "" : "  \xc2\xb7  ") + s; };
-    if (shown) { add(shown->author); add(shown->released); add(shown->format); } else more = "Tunes of the Commodore 64 and the Amiga";
+    if (shown) { add(shown->author); add(shown->released); add(shown->format); } else more = "Tunes of the Commodore 64, the Amiga and the arcades";
     Color ink = t.muted;
     if (!message.empty()) { more = message; ink = orange; }
 
     if (shape == Shape::Wide) {
-        if (c64()) rainbow(c, 14, 14, 35); else ball(c, 36, 31, 22);
+        logo(c, 14, c64() ? 14 : 9, c64() ? 35 : 44);
         const double x = c64() ? 50 : 68;
         c.text({x, 8, 230, 30}, "CHIPPLAYER", 27, t.cream, Font::Bold);
-        c.text({x + 1, 38, 230, 16}, !shown ? "SID AND PAULA" : c64() ? "SOUND INTERFACE DEVICE" : "THE AMIGA'S SOUND CHIP", 11, t.muted, Font::Bold);
+        c.text({x + 1, 38, 230, 16}, !shown ? "SID, PAULA AND FM" : c64() ? "SOUND INTERFACE DEVICE" : arcade() ? "ARCADE FM SYNTHESIS" : "THE AMIGA'S SOUND CHIP", 11, t.muted, Font::Bold);
         if (platform.hasAbout()) {
             const Rect link{226, 36, 90, 20};
             c.text(link, "REPORT ABUSE", 11, orange, Font::Bold, Align::Right);
@@ -152,7 +158,7 @@ void App::drawHeader(Canvas& c) {
         c.text({box.x + 2, 41, box.w - 4, 16}, more, 12, ink);
         return;
     }
-    if (c64()) rainbow(c, 10, h.h / 2 - 13, 26); else ball(c, 23, h.h / 2, 14);
+    logo(c, 9, h.h / 2 - (c64() ? 13 : 14), c64() ? 26 : 28);
     const double edge = shape == Shape::Short ? tabs.x : W, w = edge - 56 - (platform.hasAbout() ? 58 : 0);
     if (platform.hasAbout()) {
         const Rect link{edge - 62, 0, 56, h.h};
@@ -192,6 +198,11 @@ void App::drawStatus(Canvas& c) {
             if (row < 3) std::snprintf(text, sizeof text, "%d  %02X %02X %02X %02X %02X %02X %02X", row + 1, g[0], g[1], g[2], g[3], g[4], g[5], g[6]);
             else std::snprintf(text, sizeof text, "F  %02X %02X %02X %02X  E %02X%02X%02X", g[0], g[1], g[2], g[3], view.envelope[0][0], view.envelope[0][1], view.envelope[0][2]);
             c.text(r, text, size, t.voice[row], Font::Mono);
+        } else if (arcade()) { // key code, fraction and the way its operators are joined
+            const auto& g = view.fm[0].regs;
+            const auto one = [&](int v) { char part[24]; std::snprintf(part, sizeof part, "%d %02X %02X %02X", v + 1, g[size_t(0x28 + v)], g[size_t(0x30 + v)], g[size_t(0x20 + v)]); return std::string(part); };
+            c.text({r.x, r.y, w / 2, r.h}, one(row), size, t.voice[row], Font::Mono);
+            c.text({r.x + w / 2, r.y, w / 2, r.h}, one(row + 4), size, t.voice[row], Font::Mono);
         } else {
             const auto& p = view.ports[size_t(row)];
             if (p.active) std::snprintf(text, sizeof text, "%d  SMP %-3d PER %-5.0f VOL %d", row + 1, p.slot + 1, double(p.period), p.volume);
@@ -211,6 +222,11 @@ int App::channels() const {
 Rect App::cell(int i, bool& large) const {
     const int n = channels(), usual = theme().voices;
     const Rect a = voicesArea;
+    if (arcade() && shape == Shape::Wide && n == ar::opmVoices) {
+        large = true;
+        const double w = (a.w - 6) / 2, h = (a.h + 6) / 4;
+        return {a.x + i / 4 * (w + 6), a.y + i % 4 * h, w, h - 6};
+    }
     if (shape == Shape::Wide && n <= usual) {
         large = true;
         const double step = (a.h + 6) / usual;
@@ -227,6 +243,12 @@ Rect App::cell(int i, bool& large) const {
 
 double App::levelOf(int i) const {
     if (c64()) return i < 9 ? view.envelope[size_t(i / 3)][size_t(i % 3)] / 255. : 0;
+    if (arcade()) {
+        const auto& f = view.fm[size_t(fmChip(i))];
+        float most = 0;
+        for (int op = 0; op < ar::operators; ++op) if (ar::isCarrier(f.regs[size_t(0x20 + i % ar::opmVoices)] & 7, op)) most = std::max(most, f.level[size_t(i % ar::opmVoices)][size_t(op)]);
+        return most;
+    }
     const auto& p = view.ports[size_t(i)];
     return p.active ? p.volume / 64. : 0;
 }
@@ -237,6 +259,7 @@ std::string App::noteOf(int i) const {
         const int freq = r[0] | r[1] << 8;
         return freq && (r[4] & 0xf0) && levelOf(i) > .02 ? noteName(sidPitch(freq, shown->sid.info.ntsc)) : "";
     }
+    if (arcade()) return levelOf(i) > .15 ? noteName(ar::opmPitch(view.fm[size_t(fmChip(i))].regs.data(), i % ar::opmVoices, shown->arcade.clock)) : "";
     const auto& p = view.ports[size_t(i)];
     const auto& slots = shown->module.slots.slots;
     if (p.slot < 0 || size_t(p.slot) >= slots.size() || p.period <= 0 || !p.volume) return "";
@@ -256,6 +279,7 @@ void App::drawVoice(Canvas& c, int i, bool live) {
         c.round({r.x, r.y, 4, r.h}, 2, color);
     }
     if (large && c64()) drawSidVoice(c, r, i, live);
+    else if (large && arcade()) drawFmVoice(c, r, i, live);
     else if (large) drawPaulaVoice(c, r, i, live);
     else drawSmallVoice(c, r, i, live);
 }
@@ -501,7 +525,10 @@ void App::drawSmallVoice(Canvas& c, Rect r, int i, bool live) {
     }
     bar(c, {r.x + 8, r.bottom() - 11, label - 10, 5}, levelOf(i), t.groove, color);
     if (c64()) drawSidWave(c, box, i);
-    else {
+    else if (arcade()) {
+        drawFmWave(c, box, i);
+        if (roomy) c.text({box.x + 2, box.bottom() + 5, box.w - 4, 16}, "Algorithm " + std::to_string((view.fm[size_t(fmChip(i))].regs[size_t(0x20 + i % ar::opmVoices)] & 7) + 1), 11.5, t.cream);
+    } else {
         const auto& v = view.ports[size_t(i)];
         drawSample(c, box, v.slot, silent ? Color(t.dim) : color);
         if (shown && v.slot >= 0) {
@@ -516,6 +543,7 @@ void App::drawSmallVoice(Canvas& c, Rect r, int i, bool live) {
         c.text({text.x, text.y + text.h / 2 - 16, text.w, 16}, note, 13, t.cream, Font::Bold, Align::Center);
         std::string value;
         if (c64()) { if (i < 9 && !note.empty()) { char hex[8]; std::snprintf(hex, sizeof hex, "%02X%02X", view.regs[size_t(i / 3)][size_t(i % 3 * 7 + 5)], view.regs[size_t(i / 3)][size_t(i % 3 * 7 + 6)]); value = hex; } }
+        else if (arcade()) value = levelOf(i) > .15 ? std::to_string(int(std::lround(levelOf(i) * 99))) : "";
         else if (view.ports[size_t(i)].active) value = std::to_string(view.ports[size_t(i)].volume);
         c.text({text.x, text.y + text.h / 2 + 1, text.w, 14}, value, 10.5, t.muted, Font::Mono, Align::Center);
     }
@@ -539,7 +567,7 @@ void App::drawSmallVoice(Canvas& c, Rect r, int i, bool live) {
 
 // --- the chip and what surrounds it ---------------------------------------------------------------------
 
-void App::drawChip(Canvas& c, bool live) { if (c64()) drawSidChip(c, live); else drawPaulaChip(c, live); }
+void App::drawChip(Canvas& c, bool live) { if (c64()) drawSidChip(c, live); else if (arcade()) drawFmChip(c, live); else drawPaulaChip(c, live); }
 
 void App::drawSidChip(Canvas& c, bool live) {
     const auto& t = theme();
@@ -666,7 +694,7 @@ void App::drawRoll(Canvas& c) {
     }
     const int n = channels();
     const double ruler = 16, now = view.position, span = std::clamp(a.w / 120, 3., 8.);
-    const bool together = (a.h - ruler) / n < 20;
+    const bool together = (a.h - ruler) / n < 18;
     const double header = shape == Shape::Wide ? 92 : 30, x0 = a.x + (together ? 0 : header), w = a.right() - x0, pps = w / span, playX = x0 + .3 * w;
     const auto xOf = [&](double time) { return playX + (time - now) * pps; };
     const double first = now - .3 * span, last = now + .7 * span;

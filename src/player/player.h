@@ -47,6 +47,9 @@ struct View {
     struct Port { bool active = false; int volume = 0, slot = -1; float period = 0, position = 0, pan = 0; };
     std::array<Port, pr::maxChannels> ports{};
     bool led = false, is8580 = false;
+    struct Fm { std::array<uint8_t, 256> regs{}; std::array<std::array<float, ar::operators>, ar::opmVoices> level{}; std::array<bool, ar::opmVoices> key{}; };
+    std::array<Fm, ar::maxOpms> fm{};
+    int fmVibrato = 0, fmTremolo = 0;   // depths of the first chip's slow oscillator; both are written to one register
     bool stereo = false;                // the two traces differ
     float peak[2]{};
     float scope[2][scopeSize]{};
@@ -118,6 +121,7 @@ private:
     int sidRender(float* left, float* right, int samples);  // null pointers: only the time passes
     sr::ChipConfig sidConfig() const;
 
+    ar::Board board;
     std::vector<pr::Paula> paulas;
     pr::Output output;
     double clocks = 0;

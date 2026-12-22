@@ -1,6 +1,7 @@
 // A tune of either machine, run ahead of time: what it writes to its sound chip, and the notes that come out of it.
 #pragma once
 #include "amiga/module.h"
+#include "arcade/opm.h"
 #include "core/progress.h"
 #include "sid/tune.h"
 #include <filesystem>
@@ -12,7 +13,7 @@
 
 namespace player {
 
-enum class Machine { C64, Amiga };
+enum class Machine { C64, Amiga, Arcade };
 
 // A tune as it was found. Files that belong to it are in `others`, or lie beside it in `folder`.
 struct Source {
@@ -44,6 +45,7 @@ struct Song {
     std::vector<Channel> channels;
     sr::TuneAnalysis sid;
     pr::ModuleAnalysis module;
+    ar::Recording arcade;
 };
 constexpr double fadeSeconds = 3;
 

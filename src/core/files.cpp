@@ -97,7 +97,7 @@ const std::set<std::string>& known() {
             "mod", "mptm", "mptmz", "mt2", "mtm", "musx", "nst", "okt", "okta", "plm", "psm", "pt3", "pt36", "ptm", "puma", "rtm", "s3gz", "s3m", "s3z", "sfx", "sfx2", "st26", "stim", "stk",
             "stm", "stp", "stx", "sym", "symmod", "tcb", "uax", "ult", "umx", "unic", "wow", "xm", "xmf", "xmgz", "xmz",
             "8svx", "aif", "aiff", "iff", "wav", "gz", "lha", "lzh", "lzx", "pp", "xz", "zip", "bz2", "mmcmp",
-            "sid", "psid", "rsid"};
+            "sid", "psid", "rsid", "vgm", "vgz"};
         for (const auto& p : pr::amigaPrefixes()) names.insert(p);
         return names;
     }();

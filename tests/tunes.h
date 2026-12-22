@@ -70,4 +70,34 @@ inline std::vector<uint8_t> sid() {
     s.insert(s.end(), code.begin(), code.end());
     return s;
 }
+
+// A VGM file for the YM2151: voice 1 plays A4 on the left, voice 2 A5 on the right; one second, half of which is a loop.
+inline std::vector<uint8_t> vgm() {
+    std::vector<uint8_t> v(0x40, 0);
+    const auto put = [&](size_t at, uint32_t n) { for (int i = 0; i < 4; ++i) v[at + size_t(i)] = uint8_t(n >> 8 * i); };
+    std::memcpy(v.data(), "Vgm ", 4);
+    put(0x08, 0x151); put(0x30, 3579545); put(0x34, 0x40 - 0x34);
+    const auto write = [&](int reg, int value) { v.insert(v.end(), {0x54, uint8_t(reg), uint8_t(value)}); };
+    const auto wait = [&](int n) { v.insert(v.end(), {0x61, uint8_t(n), uint8_t(n >> 8)}); };
+    for (int voice : {0, 1}) {
+        write(0x20 + voice, voice ? 0x87 : 0x47);              // each operator alone; right, left
+        write(0x28 + voice, voice ? 0x5a : 0x4a);              // A
+        for (int op = 0; op < 4; ++op) {
+            const int at = 8 * op + voice;
+            write(0x40 + at, 1); write(0x60 + at, op ? 127 : 8); write(0x80 + at, 31); write(0xe0 + at, 0x0f);
+        }
+    }
+    write(8, 0x78); wait(22050);
+    const size_t loop = v.size();
+    write(8, 0); write(8, 0x79); wait(20000); write(8, 1); write(8, 0x78); wait(2050);
+    v.push_back(0x66);
+    put(0x18, 44100); put(0x1c, uint32_t(loop) - 0x1c); put(0x20, 22050);
+    put(0x14, uint32_t(v.size()) - 0x14);
+    const char* const names[] = {"Test tone", "", "A game", "", "A system", "", "Somebody", "", "1987", "", ""};
+    std::vector<uint8_t> text;
+    for (const char* n : names) { for (; *n; ++n) text.insert(text.end(), {uint8_t(*n), 0}); text.insert(text.end(), {0, 0}); }
+    v.insert(v.end(), {'G', 'd', '3', ' ', 0, 1, 0, 0, uint8_t(text.size()), uint8_t(text.size() >> 8), 0, 0});
+    v.insert(v.end(), text.begin(), text.end());
+    return v;
+}
 }
