@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds, tests and packs the Linux version into dist/: an AppImage, a .deb and a .tar.gz.
+# Builds, tests and packs the Linux version into dist/: an AppImage, a .deb, an .rpm and a .tar.gz.
 # Runs in the container of packaging/linux/Dockerfile.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
@@ -12,8 +12,9 @@ cmake -G Ninja -B "$build" -DCMAKE_INSTALL_PREFIX=/usr -DCMAKE_EXE_LINKER_FLAGS=
 cmake --build "$build"
 ctest --test-dir "$build" --output-on-failure --timeout 300 -j 3
 
-(cd "$build" && cpack -G DEB && cpack -G TGZ)
-mv "$build/$name.deb" "$build/$name.tar.gz" dist/
+rm -f "$build"/*.deb "$build"/*.rpm
+(cd "$build" && cpack -G DEB && cpack -G RPM && cpack -G TGZ)
+mv "$build"/*.deb "$build"/*.rpm "$build/$name.tar.gz" dist/
 
 # The tool and the runtime are pinned, so a release does not change with somebody else's.
 case $arch in

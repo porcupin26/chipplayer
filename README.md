@@ -18,10 +18,12 @@ Get the file for your system from the [releases](https://github.com/porcupin26/c
 
 | System | File | |
 | --- | --- | --- |
-| Linux | `.AppImage`, `.deb` or `.tar.gz` | x86_64 and aarch64, glibc 2.35 or newer. Tune servers need `libcurl`, which most systems have. |
+| Linux | `.AppImage`, `.deb`, `.rpm` or `.tar.gz` | x86_64 and aarch64, glibc 2.35 or newer. Tune servers need `libcurl`, which most systems have. |
 | Windows 10 and 11 | `windows-x64.zip` | Unpack and start `ChipPlayer.exe`. |
 | macOS 11 and newer | `macos-universal.dmg` | The app is not notarized. After the first try to open it, allow it under System Settings, Privacy & Security. |
 | Android 7 and newer | `android.apk` | Allow your browser or file manager to install apps. |
+
+On Linux, `apt install chipplayer` and `dnf install chipplayer` work too, once you have added [repo.dsys.org](https://repo.dsys.org).
 
 No tunes come with it. The [High Voltage SID Collection](https://www.hvsc.c64.org) and [Modland](https://ftp.modland.com) have plenty.
 
