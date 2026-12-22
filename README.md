@@ -32,7 +32,7 @@ The TV app needs Tizen 5.5, which came with the models of 2020, or newer. **It h
 
 1. **Get the tool.** Install [Tizen Studio with CLI](https://developer.samsung.com/smarttv/develop/getting-started/setting-up-sdk/installing-tv-sdk.html) on the computer. You only need `sdb`, which is in its `tools` folder.
 2. **Switch the TV to developer mode.** Open **Apps** on the TV and type `12345` on the remote or the number pad on the screen. Turn developer mode on and enter the IP address of your computer as the host PC. Then hold the power button until the TV restarts.
-3. **Download** `ChipPlayer-…-samsung-tv.wgt` from the [TV release](https://github.com/porcupin26/chipplayer/releases/tag/tv-v0.2.0) and rename it to `ChipPlayer.wgt`.
+3. **Download** `ChipPlayer-…-samsung-tv.wgt` from the [releases](https://github.com/porcupin26/chipplayer/releases) and rename it to `ChipPlayer.wgt`.
 4. **Install it.** Put your TV's address in the first line; it is in the TV's network settings.
 
    ```bash
@@ -58,7 +58,7 @@ On the remote, the arrows and OK move and select, Return goes back, and the chan
 
 Some formats keep their samples in a second file, such as `mdat.title` and `smpl.title`. Keep both in one folder. On Android, add both.
 
-**SERVER** lists tunes from a server. Enter its address, and a token if it wants one. Any server that follows the [API](docs/server-api.md) will do; there is an [OpenAPI description](docs/openapi.yaml) as well. The token is kept as plain text in the player's settings file.
+**SERVER** lists tunes from a server. The address of `chipplayer.dsys.org` is typed in already: press **CONNECT** to browse and search the whole High Voltage SID Collection and a large collection of Amiga music. It needs no token. The player does not contact it before that. You can enter another address instead, and a token if that server wants one. Any server that follows the [API](docs/server-api.md) will do; there is an [OpenAPI description](docs/openapi.yaml) as well. The token is kept as plain text in the player's settings file.
 
 **INFO** shows what is known about the tune, and the names of its samples, where many musicians left a message.
 
@@ -112,7 +112,7 @@ tizen package -t wgt -s ChipPlayer -o "$PWD/dist" -- "$PWD/dist/tizen"
 
 Add `-DCHIPPLAYER_BUNDLE_TUNES=OFF` to leave out the bundled tunes.
 
-GitHub Actions builds all but the TV app on every push, and publishes a release for every tag such as `v0.2.0`. The version is in `CMakeLists.txt`.
+GitHub Actions builds all but the TV app on every push, and publishes a release for every tag such as `v0.3.0`. The version is in `CMakeLists.txt`.
 
 ### Sign the Android app
 

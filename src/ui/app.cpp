@@ -14,6 +14,7 @@ constexpr Theme breadbin{0x1c1916, 0x35302a, 0x2a2621, 0x14110f, 0x4a443b, 0x171
 constexpr Theme workbench{0x1b1c1f, 0x3a3b3f, 0x2d2e32, 0x131417, 0x505258, 0x17181b, 0xf0efe8, 0xa9a9a6, 0x6c6d70,
                           0x0055aa, 0x9cc0e8, 0xc4daf4, 0xffffff, 0x003f80, {0xf07a68, 0x8ed68a, 0xe8cf62, 0x70c8e0}, 4, 0xffffff, 0xffa040, 0xff9a3c};
 constexpr double deskW = 1320, deskH = 850;
+constexpr const char* usualServer = "https://chipplayer.dsys.org"; // the project's own, see README.md
 }
 
 App::App(Platform& p, player::Player& pl, const fs::path& file, const fs::path& own, bool touch)
@@ -24,7 +25,8 @@ App::App(Platform& p, player::Player& pl, const fs::path& file, const fs::path& 
     rowHeight = touchScreen ? 36 : tv ? 27 : 19;
     if (!library.empty()) { std::error_code ec; fs::create_directories(library, ec); }
     if ((tv || !bundle.empty()) && !player::bundledTunes().empty()) listBundle(bundle.empty() ? "/" : bundle); else listLocal(folder);
-    if (!address.empty()) { server.configure(address, secret); server.connect(); } else setup = true;
+    if (!address.empty()) { server.configure(address, secret); server.connect(); }
+    else { setup = true; address = usualServer; } // typed in already, but nobody is asked before CONNECT is pressed
 }
 App::~App() { save(); }
 
@@ -296,7 +298,7 @@ void App::takeListing(const net::Listing& l) {
     serverQuery = l.query;
     serverMore = l.next;
     if (tab != Tab::Server) return; // it is asked for again when the list is shown
-    if (!l.more) { items.clear(); listScroll = speed = 0; if (listRow > 0) listRow = 0; }
+    if (!l.more) { items.clear(); listScroll = speed = 0; if (tv) listRow = 0; }
     while (!items.empty() && items.back().more) items.pop_back();
     if (!l.more && l.query.empty() && !l.path.empty()) { Item i; i.name = ".."; i.folder = true; i.entry.folder = true; items.push_back(i); }
     for (const auto& e : l.entries) {
@@ -451,6 +453,7 @@ void App::move(int dx, int dy) {
         if (dy > 0) return;
     }
     const Point c{from.x + from.w / 2, from.y + from.h / 2};
+    const bool inside = browser.contains(c.x, c.y);
     const Button* best = nullptr;
     double score = 1e18;
     for (const auto& b : buttons) {
@@ -460,9 +463,10 @@ void App::move(int dx, int dy) {
         if (along < 3) continue;
         // How far apart they are across the direction, once they no longer overlap
         const double across = dx ? std::max({r.y - from.bottom(), from.y - r.bottom(), 0.}) : std::max({r.x - from.right(), from.x - r.right(), 0.});
-        if (dy && across > 0 && listArea.contains(to.x, to.y)) continue; // the list is entered from the side
+        const bool near = inside && browser.contains(to.x, to.y); // things in one panel belong together
+        if (dy && across > 0 && !near && listArea.contains(to.x, to.y)) continue; // the list is entered from the side
         const double gap = dx ? std::max(0., dx > 0 ? r.x - from.right() : from.x - r.right()) : std::max(0., dy > 0 ? r.y - from.bottom() : from.y - r.bottom());
-        const double s = gap + 4 * across + (across > 0 ? 400 : 0) + .05 * along + .3 * std::abs(dx ? to.y - c.y : to.x - c.x);
+        const double s = gap + 4 * across + (across > 0 && !near ? 400 : 0) + .05 * along + .3 * std::abs(dx ? to.y - c.y : to.x - c.x);
         if (s < score) { score = s; best = &b; }
     }
     if (!best) return;

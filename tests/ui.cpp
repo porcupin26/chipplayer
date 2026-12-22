@@ -81,6 +81,7 @@ int main(int argc, char** argv) {
     CHECK(core::writeFile(folder / "notes.txt", "no", 2));
     {
         ui::App app(desk, player, folder / "settings.json");
+        CHECK(app.serverField() == "https://chipplayer.dsys.org" && app.idle()); // typed in, but not asked
         CHECK(app.rows() == 3); // a new user sees the bundled tunes: "..", and two folders
         app.choose(1);
         CHECK(app.rows() > 40);
@@ -117,6 +118,12 @@ int main(int argc, char** argv) {
         CHECK(wait(app, [&] { return !app.status().empty(); }));
     }
     CHECK(fs::exists(folder / "settings.json"));
+    {
+        const std::string own = "{\"server\": \"http://127.0.0.1:9\"}";
+        CHECK(core::writeFile(folder / "own.json", own.data(), own.size()));
+        ui::App app(desk, player, folder / "own.json");
+        CHECK(app.serverField() == "http://127.0.0.1:9");
+    }
 
     // With a remote control: down to the first folder's third tune, then to the buttons and back
     if (!player::bundledTunes().empty()) {

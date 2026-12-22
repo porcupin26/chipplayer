@@ -72,6 +72,7 @@ public:
     int rows() const { return int(items.size()); }
     void choose(int row);
     bool idle() const { return !server.listing() && !server.fetching() && !player.loading(); }
+    const std::string& serverField() const { return address; }
     const std::string& status() const { return message; }
 
 private:

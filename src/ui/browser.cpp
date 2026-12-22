@@ -2,6 +2,7 @@
 #include "ui/app.h"
 #include <algorithm>
 #include <cmath>
+#include <vector>
 
 namespace ui {
 
@@ -70,7 +71,10 @@ void App::drawServerSetup(Canvas& c, Rect in) {
     if (connected) screenButton(c, {x + 128, y, 80, h}, "CANCEL", [this] { setup = false; address = server.address(); token = secret; refresh(); });
     y += h + 14;
     if (!message.empty()) { c.text({x, y, w, 17}, message, 12, c64() ? 0xe58a7c : 0xff8800, Font::Mono); y += 24; }
-    for (const char* s : {"Any server that follows the", "API in docs/server-api.md of", "the ChipPlayer project will", "do."}) if (y + 17 < in.bottom()) line(s, t.text);
+const std::vector<const char*> about = address == "https://chipplayer.dsys.org" && !connected
+        ? std::vector<const char*>{"HVSC and the music of the", "Amiga, free to use. Or enter", "another server's address."}
+        : std::vector<const char*>{"Any server that follows the", "API in docs/server-api.md of", "the ChipPlayer project will", "do."};
+    for (const char* s : about) if (y + 17 < in.bottom()) line(s, t.text);
 }
 
 void App::drawList(Canvas& c, Rect in) {
