@@ -2,6 +2,7 @@
 #include "check.h"
 #include "player/bundle.h"
 #include <atomic>
+#include <cmath>
 #include <thread>
 
 int main() {
@@ -29,5 +30,16 @@ int main() {
         });
     for (auto& w : workers) w.join();
     CHECK(bad == 0);
+
+    // Its end comes after more than ten minutes, and has to be found all the same.
+    bool found = false;
+    for (size_t k = 0; k < tunes.size(); ++k) {
+        if (tunes[k].file.find("klisje") == std::string::npos) continue;
+        found = true;
+        player::Song s;
+        CHECK(player::loadSong(*player::openBundled(k), {}, s).empty());
+        CHECK(s.ended && s.complete && std::abs(s.length - 637.6) < 1);
+    }
+    CHECK(found);
     return failures != 0;
 }

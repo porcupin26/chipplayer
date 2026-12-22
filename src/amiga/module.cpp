@@ -138,7 +138,7 @@ std::string extensionless(const std::string& name) { // without the part an arch
 }
 }
 
-bool analyseModule(ModuleFile& file, int song, double seconds, ModuleAnalysis& t, Progress* progress) {
+bool analyseModule(ModuleFile& file, int song, double seconds, double trackerSeconds, ModuleAnalysis& t, Progress* progress) {
     t = {};
     if (file.data.empty() || file.data.size() > maxModuleSize) { t.error = "This is not a module."; return false; }
     const auto cancelled = [&] { if (progress && progress->cancel) { t.error = "Cancelled."; return true; } return false; };
@@ -199,7 +199,7 @@ bool analyseModule(ModuleFile& file, int song, double seconds, ModuleAnalysis& t
 
     // A tracker's player tells the instruments. The sound of an Amiga module comes from its own replayer when there is one.
     TrackerRun run;
-    const bool tracker = fromTracker(inner, std::max(1, song), seconds, t, run, progress);
+    const bool tracker = fromTracker(inner, std::max(1, song), trackerSeconds, t, run, progress);
     if (cancelled()) return false;
     const auto fromRun = [&] {
         t.recording = std::move(run.recording);

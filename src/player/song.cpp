@@ -6,7 +6,8 @@
 
 namespace player {
 namespace {
-constexpr double longestModule = 600; // where to give up waiting for the end of a module
+// Where to give up waiting for the end of a module. Amiga clocks are counted in 32 bits, which is enough for 1210 seconds.
+constexpr double longestModule = 600, longestTracked = 1200;
 
 // Joins ticks into notes. A note ends when the next one starts, its pitch moves away, or it falls silent.
 class Roll {
@@ -140,7 +141,8 @@ std::string loadSong(const Source& from, const LoadOptions& o, Song& s, core::Pr
     file.others = from.others;
     file.folder = from.folder;
     const double limit = std::max(longestModule, wanted(o.song ? o.song : 1)), run = o.seconds > 0 ? o.seconds : limit;
-    if (!pr::analyseModule(file, o.song, run, s.module, progress)) return s.module.error.empty() ? "The module cannot be played." : s.module.error;
+    const double tracked = o.seconds > 0 ? o.seconds : std::max(longestTracked, limit);
+    if (!pr::analyseModule(file, o.song, run, tracked, s.module, progress)) return s.module.error.empty() ? "The module cannot be played." : s.module.error;
     const auto& t = s.module;
     s.title = from.title.empty() ? core::cleanUtf8(t.info.title) : from.title; s.format = core::cleanUtf8(t.info.format); s.remark = t.info.remark;
     s.names = t.names;
@@ -148,7 +150,7 @@ std::string loadSong(const Source& from, const LoadOptions& o, Song& s, core::Pr
     s.songs = t.info.songs; s.song = t.info.song; s.rate = t.info.rate;
     s.recorded = t.recording.cycles / t.recording.clock();
     s.ended = t.ended;
-    s.complete = s.ended || run >= limit;
+    s.complete = s.ended || o.seconds <= 0 || run >= std::max(longestTracked, limit);
     if (known(s.song) > 0 && s.recorded > wanted(s.song)) s.ended = false; // a loop that somebody has measured
     s.length = s.ended ? s.recorded : std::min(s.complete ? s.recorded : 1e9, wanted(s.song));
     paulaNotes(s);

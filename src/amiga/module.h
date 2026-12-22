@@ -34,8 +34,8 @@ struct ModuleAnalysis {
 };
 
 // song counts from 1; 0 is the module's default. Returns false and sets `error` when nothing can be taken from the file.
-// Files beside the module that it needs are added to it.
-bool analyseModule(ModuleFile&, int song, double seconds, ModuleAnalysis&, Progress* = nullptr);
+// Files beside the module that it needs are added to it. A tracker's player is quick, so it may look for the end for longer.
+bool analyseModule(ModuleFile&, int song, double seconds, double trackerSeconds, ModuleAnalysis&, Progress* = nullptr);
 
 // A single sample: WAV, AIFF or the Amiga's own 8SVX
 bool readSample(const ModuleFile&, Sample&);
