@@ -22,9 +22,10 @@ constexpr Theme breadbin{0x1c1916, 0x35302a, 0x2a2621, 0x14110f, 0x4a443b, 0x171
 constexpr Theme workbench{0x1b1c1f, 0x3a3b3f, 0x2d2e32, 0x131417, 0x505258, 0x17181b, 0xf0efe8, 0xa9a9a6, 0x6c6d70,
                           0x0055aa, 0x9cc0e8, 0xc4daf4, 0xffffff, 0x003f80, {0xf07a68, 0x8ed68a, 0xe8cf62, 0x70c8e0}, 4, 0xffffff, 0xffa040, 0xff9a3c};
 constexpr double deskW = 1320, deskH = 850;
-constexpr const char* usualServer = "https://chipplayer.dsys.org"; // the project's own, see README.md
+const char* const projectServer = "https://chipplayer.dsys.org"; // the project's own, see README.md
 }
 
+std::string App::usualServer = projectServer;
 App::App(Platform& p, player::Player& pl, const fs::path& file, const fs::path& own, bool touch)
     : platform(p), player(pl), settingsFile(file), library(own), touchScreen(touch), tv(p.television()), big(touch || tv) {
     folder = library.empty() ? core::homeFolder() : library;
@@ -34,7 +35,7 @@ App::App(Platform& p, player::Player& pl, const fs::path& file, const fs::path& 
     if (!library.empty()) { std::error_code ec; fs::create_directories(library, ec); }
     if ((tv || !bundle.empty()) && !player::bundledTunes().empty()) listBundle(bundle.empty() ? "/" : bundle); else listLocal(folder);
     if (!address.empty()) { server.configure(address, secret); server.connect(); }
-    else { setup = true; address = usualServer; } // typed in already, but nobody is asked before CONNECT is pressed
+    else { setup = true; address = App::usualServer; } // typed in already, but nobody is asked before CONNECT is pressed
 }
 App::~App() { save(); }
 

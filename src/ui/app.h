@@ -69,6 +69,7 @@ public:
     enum class Tab { Local, Server, Info };
     enum class Field { None, Address, Token, Search };
     // For the tests
+    static std::string usualServer;     // typed in at first
     void show(Tab t) { tab = t; page = Page::Tunes; listScroll = 0; dirty = true; }
     void showStereo() { show(Tab::Info); stereoPage = true; }
     void showPlayer() { page = Page::Player; dirty = true; }

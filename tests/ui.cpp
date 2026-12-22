@@ -46,6 +46,8 @@ int main(int argc, char** argv) {
     namespace fs = std::filesystem;
     const auto folder = fs::temp_directory_path() / ("chipplayer-test-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
     fs::create_directories(folder / "sub");
+    CHECK(ui::App::usualServer == "https://chipplayer.dsys.org");
+    ui::App::usualServer = "http://127.0.0.1:9"; // nobody is there: the tests press CONNECT too, and must not bother the real one
     Desk desk;
     player::Player player;
     player.prepare(48000);
@@ -82,7 +84,7 @@ int main(int argc, char** argv) {
     CHECK(core::writeFile(folder / "notes.txt", "no", 2));
     {
         ui::App app(desk, player, folder / "settings.json");
-        CHECK(app.serverField() == "https://chipplayer.dsys.org" && app.idle()); // typed in, but not asked
+        CHECK(app.serverField() == ui::App::usualServer && app.idle()); // typed in, but not asked
         CHECK(app.rows() == 3); // a new user sees the bundled tunes: "..", and two folders
         app.choose(1);
         CHECK(app.rows() > 40);
