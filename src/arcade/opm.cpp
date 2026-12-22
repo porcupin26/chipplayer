@@ -55,7 +55,7 @@ void Board::write(const Write& w, bool quick) {
     // The chip looks at the keys once for each sample. A key let go and struck again in between would not be noticed.
     if (w.reg == 8 && !quick) {
         const auto bit = uint8_t(1 << (w.value & 7));
-        if (pressed[w.chip] & bit) { clock(); --phase; } // that sample comes out of the next ones
+        if (pressed[w.chip] & bit) clock(); // waits in `made`, so that the time stays right
         pressed[w.chip] |= bit;
     }
     if (w.reg == 8) keys[w.chip][w.value & 7] = w.value >> 3 & 15;
@@ -69,9 +69,21 @@ void Board::clock() {
     int32_t sum[2] = {0, 0};
     for (int c = 0; c < tune->opms; ++c) chips[size_t(c)]->sample(~(silent >> (c * opmVoices)) & 0xff, sum[0], sum[1]);
     pressed.fill(0);
-    head = (head + taps - 1) % taps;
-    for (size_t s = 0; s < 2; ++s) history[s][size_t(head)] = history[s][size_t(head + taps)] = float(sum[s] * tune->gain * (.5 / 32768));
+    made.push_back({float(sum[0] * tune->gain * (.5 / 32768)), float(sum[1] * tune->gain * (.5 / 32768))});
     ++sample;
+}
+
+void Board::advance() {
+    if (taken == made.size()) {
+        made.clear();
+        taken = 0;
+        const double perTick = native / tickRate;
+        for (; next < tune->writes.size() && tune->writes[next].time * perTick <= sample; ++next) write(tune->writes[next], false);
+        clock();
+    }
+    const auto& now = made[taken++];
+    head = (head + taps - 1) % taps;
+    for (size_t s = 0; s < 2; ++s) history[s][size_t(head)] = history[s][size_t(head + taps)] = now[s];
 }
 
 void Board::seek(uint32_t tick) {
@@ -93,11 +105,9 @@ void Board::seek(uint32_t tick) {
     }
     for (auto& chip : last) for (auto& w : chip) if (w.value & 0x78) write(w, true);
     sample = std::floor(from);
-    while (sample < target) {
-        for (; next < tune->writes.size() && tune->writes[next].time * perTick <= sample; ++next) write(tune->writes[next], false);
-        clock();
-    }
-    phase = 0;
+    made.clear();
+    taken = 0;
+    while (sample < target) advance();
 }
 
 // Blackman-windowed sinc, a table of taps for each of the phases between two samples
@@ -122,12 +132,9 @@ void Board::makeFilter() {
 void Board::render(float* left, float* right, int samples) {
     if (!tune) return;
     makeFilter();
-    const double step = native / rate, perTick = native / tickRate;
+    const double step = native / rate;
     for (int i = 0; i < samples; ++i) {
-        for (phase += step; phase >= 1; --phase) {
-            for (; next < tune->writes.size() && tune->writes[next].time * perTick <= sample; ++next) write(tune->writes[next], false);
-            clock();
-        }
+        for (phase += step; phase >= 1; --phase) advance();
         const double at = phase * phases;
         const int p = int(at);
         const float mix = float(at - p);
@@ -153,8 +160,7 @@ double evenGain(const Recording& r) {
         double sum = 0;
         const int n = int(piece * b.native);
         for (int k = 0; k < n; ++k) {
-            for (; b.next < plain.writes.size() && plain.writes[b.next].time * b.native / tickRate <= b.sample; ++b.next) b.write(plain.writes[b.next], false);
-            b.clock();
+            b.advance();
             const double l = b.history[0][size_t(b.head)], right = b.history[1][size_t(b.head)];
             sum += l * l + right * right;
             peak = std::max({peak, std::abs(l), std::abs(right)});

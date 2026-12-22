@@ -1,7 +1,7 @@
 [Desktop Entry]
 Type=Application
 Name=ChipPlayer
-Comment=Plays Commodore 64 SID tunes and Amiga and PC modules
+Comment=Plays Commodore 64 SID tunes, Amiga and PC modules and arcade music
 Exec=chipplayer %F
 Icon=chipplayer
 Terminal=false

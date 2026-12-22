@@ -45,7 +45,10 @@ private:
     uint32_t silent = 0;
     void write(const Write&, bool quick);
     friend double evenGain(const Recording&);
-    void clock();                            // one sample of the chips
+    void clock();                            // one sample of the chips, into `made`
+    void advance();                          // the next of them, into `history`
+    std::vector<std::array<float, 2>> made;  // usually one; more when a key is struck twice in a moment
+    size_t taken = 0;
 
     // From the chips' rate to that of the sound card
     static constexpr int taps = 32, phases = 256;
