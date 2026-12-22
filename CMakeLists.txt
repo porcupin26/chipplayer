@@ -3,13 +3,14 @@ if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
   set(CMAKE_BUILD_TYPE Release)
 endif()
 set(CMAKE_OSX_DEPLOYMENT_TARGET 11.0 CACHE STRING "Oldest macOS it runs on")
-project(ChipPlayer VERSION 0.1.0 LANGUAGES C CXX ASM)
+project(ChipPlayer VERSION 0.2.0 LANGUAGES C CXX ASM)
 if(MSVC)
   message(FATAL_ERROR "UADE needs GCC or Clang. On Windows build with MinGW-w64, see README.md.")
 endif()
 
 option(CHIPPLAYER_APP "Build the player itself, not only its engine and tests" ON)
 option(CHIPPLAYER_TESTS "Build the test programs" ON)
+option(CHIPPLAYER_BUNDLE_TUNES "Put the tunes from tunes/ into the player" ON)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_C_STANDARD 11)
@@ -83,8 +84,9 @@ target_include_directories(uade INTERFACE third_party) # not embed/ itself: its 
 set(players "${generated}/players.S")
 file(GLOB_RECURSE player_files CONFIGURE_DEPENDS ${uade}/players/*)
 add_custom_command(OUTPUT "${players}"
-  COMMAND ${CMAKE_COMMAND} "-DOUT=${players}" "-DDIR=${CMAKE_CURRENT_SOURCE_DIR}/${uade}" -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/embed-players.cmake"
-  DEPENDS cmake/embed-players.cmake ${uade}/score ${uade}/eagleplayer.conf ${player_files}
+  COMMAND ${CMAKE_COMMAND} "-DOUT=${players}" "-DDIR=${CMAKE_CURRENT_SOURCE_DIR}/${uade}" -DTABLE=paulaFiles "-DFILES=eagleplayer.conf score" -DFOLDERS=players
+          -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/embed-files.cmake"
+  DEPENDS cmake/embed-files.cmake ${uade}/score ${uade}/eagleplayer.conf ${player_files}
   VERBATIM)
 
 # --- libxmp: tracker modules ----------------------------------------------------------------
@@ -117,6 +119,18 @@ add_library(hively STATIC third_party/hively/tap.c)
 target_include_directories(hively PUBLIC third_party)
 target_compile_options(hively PRIVATE -w -fno-strict-aliasing)
 
+# --- The bundled tunes: see tunes/README.md ----------------------------------------------------------
+if(CHIPPLAYER_BUNDLE_TUNES)
+  set(bundle_what "-DFILES=index.tsv" "-DFOLDERS=c64 amiga")
+  file(GLOB tune_files CONFIGURE_DEPENDS tunes/index.tsv tunes/c64/* tunes/amiga/*)
+endif()
+set(bundle "${generated}/bundle.S")
+add_custom_command(OUTPUT "${bundle}"
+  COMMAND ${CMAKE_COMMAND} "-DOUT=${bundle}" "-DDIR=${CMAKE_CURRENT_SOURCE_DIR}/tunes" -DTABLE=bundledFiles ${bundle_what}
+          -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/embed-files.cmake"
+  DEPENDS cmake/embed-files.cmake ${tune_files}
+  VERBATIM)
+
 # --- ChipPlayer's own code, free of any window system ------------------------------------------------
 set(font_data "${generated}/fonts.cpp")
 add_custom_command(OUTPUT "${font_data}"
@@ -130,7 +144,7 @@ add_library(core STATIC
   src/sid/chip.cpp src/sid/tune.cpp
   src/amiga/chip.cpp src/amiga/modulefile.cpp src/amiga/amiga.cpp src/amiga/tracker.cpp src/amiga/hively.cpp src/amiga/slots.cpp
   src/amiga/samplefile.cpp src/amiga/module.cpp "${players}"
-  src/player/song.cpp src/player/player.cpp
+  src/player/song.cpp src/player/player.cpp src/player/bundle.cpp "${bundle}"
   src/net/server.cpp
   src/ui/canvas.cpp src/ui/app.cpp src/ui/panels.cpp src/ui/browser.cpp "${font_data}")
 target_include_directories(core PUBLIC src)
@@ -156,7 +170,7 @@ endif()
 
 if(CHIPPLAYER_TESTS AND NOT ANDROID)
   enable_testing()
-  foreach(name engine server ui)
+  foreach(name engine server ui bundle)
     add_executable(test-${name} tests/${name}.cpp)
     target_link_libraries(test-${name} PRIVATE core)
     if(MINGW)

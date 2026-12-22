@@ -80,10 +80,12 @@ void App::drawList(Canvas& c, Rect in) {
     if (tab == Tab::Local) {
         const bool own = !library.empty();
         screenButton(c, {x, y, 118, h}, own ? "ADD FILES" : "OPEN...", [this] { platform.openFiles(); });
-        if (own) screenButton(c, {x + 124, y, 90, h}, "REMOVE", [this] { removing = !removing; }, removing);
-        else screenButton(c, {x + 124, y, 70, h}, "HOME", [this] { listLocal(core::homeFolder()); });
+        if (own) screenButton(c, {x + 124, y, 90, h}, "REMOVE", [this] { if (!bundle.empty()) listLocal(library); removing = !removing; }, removing);
+        else screenButton(c, {x + 124, y, 64, h}, "HOME", [this] { listLocal(core::homeFolder()); }, false);
+        if (!own && !player::bundledTunes().empty()) screenButton(c, {x + 194, y, w - 194, h}, "BUNDLED", [this] { listBundle("/"); }, !bundle.empty());
         y += h + 5;
         std::string place = own ? (removing ? "Tap a tune to remove it" : "MY TUNES") : core::toUtf8(folder);
+        if (!bundle.empty()) place = bundle == "/" ? "BUNDLED TUNES" : bundle == "c64" ? "COMMODORE 64" : "AMIGA AND PC";
         const std::string home = core::toUtf8(core::homeFolder());
         if (!own && home.size() > 1 && !place.compare(0, home.size(), home)) place = "~" + place.substr(home.size());
         // The last folder says more than the first ones.
@@ -130,7 +132,7 @@ void App::drawList(Canvas& c, Rect in) {
     for (int i = first; i <= last; ++i) {
         const auto& item = items[size_t(i)];
         const Rect r{listArea.x, listArea.y + i * rowHeight - listScroll, listArea.w - (bar ? 11 : 0), rowHeight};
-        const bool chosen = playing && !item.folder && !item.more && item.path == playing->path &&
+        const bool chosen = playing && !item.folder && !item.more && item.path == playing->path && item.bundled == playing->bundled &&
                             (item.entry.files.empty() ? playing->entry.files.empty() : !playing->entry.files.empty() && item.entry.files[0].url == playing->entry.files[0].url);
         if (chosen) c.fill(r, t.text);
         const Color ink = chosen ? t.screen : item.folder || item.more ? t.text : t.bright;

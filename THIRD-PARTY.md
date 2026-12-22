@@ -20,4 +20,8 @@ libresidfp, libsidplayfp, UADE, OpenMPT, libxmp and Hively are here as [SidReape
 
 `third_party/uade/players` holds the Amiga programs that UADE ships. They come from many authors, some from commercial games, and UADE says of them: "Files under players/ directory are licensed with various different licenses and quite a many different copyright holders. See inside the player binaries for more details." They are built into the player. Keep that in mind before you pass it on.
 
+## The tunes
+
+The files in `tunes/` belong to their composers and publishers and are not covered by the GPL. See `tunes/README.md`.
+
 Amiga is a trademark of its respective owner. ChipPlayer has no connection with it, nor with Commodore.

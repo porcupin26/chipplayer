@@ -1,10 +1,14 @@
-# Writes an assembler file that includes UADE's replayers as they are, with a list of their names and places.
+# Writes an assembler file that includes files as they are, with a list of their names and places:
+# UADE's replayers, or the bundled tunes. TABLE is the list's name, FOLDERS and FILES are inside DIR.
 # Plain CMake, so cross builds need no extra tool. The file goes through the C preprocessor, which picks the
 # object format and the size of a pointer.
-set(files eagleplayer.conf score)
-file(GLOB_RECURSE players RELATIVE "${DIR}" "${DIR}/players/*")
-list(SORT players)
-list(APPEND files ${players})
+separate_arguments(files UNIX_COMMAND "${FILES}")
+separate_arguments(folders UNIX_COMMAND "${FOLDERS}")
+foreach(folder ${folders})
+  file(GLOB_RECURSE inside RELATIVE "${DIR}" "${DIR}/${folder}/*")
+  list(SORT inside)
+  list(APPEND files ${inside})
+endforeach()
 set(data "")
 set(table "")
 set(i 0)
@@ -19,13 +23,13 @@ file(WRITE "${OUT}" "#if defined(__LP64__) || defined(_WIN64)
 #define POINTER .long
 #endif
 #if defined(__APPLE__)
-#define TABLE _paulaFiles
+#define TABLE _${TABLE}
 #else
-#define TABLE paulaFiles
+#define TABLE ${TABLE}
 #endif
 #if defined(__ELF__)
 .section .note.GNU-stack,\"\",%progbits
-.hidden paulaFiles
+.hidden ${TABLE}
 #endif
 .data
 .balign 8

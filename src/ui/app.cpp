@@ -23,7 +23,7 @@ App::App(Platform& p, player::Player& pl, const fs::path& file, const fs::path& 
     player.apply(settings);
     rowHeight = touchScreen ? 36 : 19;
     if (!library.empty()) { std::error_code ec; fs::create_directories(library, ec); }
-    listLocal(folder);
+    if (!bundle.empty() && !player::bundledTunes().empty()) listBundle(bundle); else listLocal(folder);
     if (!address.empty()) { server.configure(address, secret); server.connect(); } else setup = true;
 }
 App::~App() { save(); }
@@ -34,6 +34,7 @@ bool App::c64() const { return !shown || shown->machine == player::Machine::C64;
 // --- settings ------------------------------------------------------------------------------
 
 void App::loadSettings() {
+    bundle = "/"; // what a new user sees first
     const auto data = core::readFile(settingsFile, 1 << 20);
     core::Json j;
     if (data.empty() || !core::Json::parse(std::string(data.begin(), data.end()), j)) return;
@@ -45,6 +46,7 @@ void App::loadSettings() {
     repeat = j["repeat"].truth();
     address = net::normalBase(j["server"].text());
     secret = token = j["serverToken"].text();
+    bundle = j["bundle"].text();
     const auto path = core::pathFromUtf8(j["folder"].text());
     std::error_code ec;
     if (library.empty() && !path.empty() && fs::is_directory(path, ec)) folder = path;
@@ -53,6 +55,7 @@ void App::save() {
     auto j = core::Json::object();
     j.set("volume", settings.volume).set("width", settings.width).set("sidModel", int(settings.sid)).set("amigaModel", int(settings.amiga));
     j.set("endlessSeconds", settings.endless).set("repeat", repeat).set("server", server.address()).set("serverToken", server.address().empty() ? "" : secret);
+    j.set("bundle", bundle);
     if (library.empty()) j.set("folder", core::toUtf8(folder));
     const auto text = j.dump();
     if (!core::writeFile(settingsFile, text.data(), text.size())) return;
@@ -193,7 +196,7 @@ void App::refresh() {
     items.clear();
     listScroll = 0;
     removing = false;
-    if (tab == Tab::Local) listLocal(folder);
+    if (tab == Tab::Local) { if (bundle.empty()) listLocal(folder); else listBundle(bundle); }
     else if (tab == Tab::Server && connected) { if (serverQuery.empty()) listServer(serverPath); else server.search(serverQuery); }
     touchUp();
 }
@@ -206,8 +209,10 @@ void App::listLocal(const fs::path& where) {
         return;
     }
     folder = where;
+    bundle.clear();
     items.clear();
     listScroll = speed = 0;
+    if (!player::bundledTunes().empty() && (where == library || where == core::homeFolder())) { Item i; i.name = "Bundled tunes"; i.folder = true; i.detail = std::to_string(player::bundledTunes().size()); i.path = "/"; i.bundled = 0; items.push_back(i); }
     const auto up = where.parent_path();
     if (!up.empty() && up != where && where != library) { Item i; i.name = ".."; i.folder = true; i.path = up; items.push_back(i); }
 #ifdef _WIN32
@@ -218,6 +223,41 @@ void App::listLocal(const fs::path& where) {
     }
 #endif
     for (auto& f : found) { Item i; i.name = f.name; i.detail = f.detail; i.folder = f.folder; i.path = f.path; items.push_back(std::move(i)); }
+    touchUp();
+}
+
+void App::listBundle(const std::string& where) {
+    bundle = where;
+    removing = false;
+    items.clear();
+    listScroll = speed = 0;
+    const auto folders = {std::pair{"c64", "Commodore 64"}, std::pair{"amiga", "Amiga and PC"}};
+    Item up;
+    up.name = "..";
+    up.folder = true;
+    if (where != "/") { up.bundled = 0; up.path = "/"; } else up.path = library.empty() ? core::homeFolder() : library;
+    items.push_back(up);
+    const auto& tunes = player::bundledTunes();
+    if (where == "/") {
+        for (const auto& [id, name] : folders) {
+            Item i;
+            i.name = name;
+            i.folder = true;
+            i.bundled = 0;
+            i.path = id;
+            i.detail = std::to_string(std::count_if(tunes.begin(), tunes.end(), [&, id = id](const auto& t) { return t.folder == id; }));
+            items.push_back(std::move(i));
+        }
+    } else {
+        for (size_t k = 0; k < tunes.size(); ++k) {
+            if (tunes[k].folder != where) continue;
+            Item i;
+            i.name = tunes[k].title;
+            i.detail = tunes[k].author;
+            i.bundled = int(k);
+            items.push_back(std::move(i));
+        }
+    }
     touchUp();
 }
 
@@ -277,8 +317,8 @@ void App::choose(int row) {
         return;
     }
     if (tab == Tab::Local) {
-        if (item.folder) { listLocal(item.path); return; }
-        if (removing) {
+        if (item.folder) { if (item.bundled >= 0) listBundle(core::toUtf8(item.path)); else listLocal(item.path); return; }
+        if (removing && item.bundled < 0) {
             std::error_code ec;
             if (item.path.parent_path() == library && !library.empty()) fs::remove(item.path, ec);
             const double keep = listScroll;
@@ -316,6 +356,8 @@ void App::playItem(int index) {
     server.cancelFetch();
     if (!item.entry.files.empty()) {
         server.fetch(item.entry);
+    } else if (item.bundled >= 0) {
+        player.open(player::openBundled(size_t(item.bundled)));
     } else {
         auto s = std::make_shared<player::Source>();
         s->name = core::toUtf8(item.path.filename());
@@ -349,7 +391,7 @@ void App::open(const std::vector<fs::path>& paths) {
         if (ec) i.path = p;
         found.push_back(std::move(i));
     }
-    if (tab == Tab::Local && !library.empty()) listLocal(library);
+    if (tab == Tab::Local && !library.empty() && !paths.empty()) listLocal(library);
     if (found.empty()) return;
     queue = std::move(found);
     skipped = 0;

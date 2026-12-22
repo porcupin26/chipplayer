@@ -3,6 +3,7 @@
 #pragma once
 #include "core/files.h"
 #include "net/server.h"
+#include "player/bundle.h"
 #include "player/player.h"
 #include "ui/canvas.h"
 #include <functional>
@@ -72,7 +73,7 @@ public:
 private:
     enum class Page { Player, Tunes };
     enum class Shape { Wide, Tall, Short };     // a desk, a phone upright, a phone on its side
-    struct Item { std::string name, detail; bool folder = false; std::filesystem::path path; net::Entry entry; bool more = false; };
+    struct Item { std::string name, detail; bool folder = false; std::filesystem::path path; net::Entry entry; bool more = false; int bundled = -1; };
     struct Button { Rect area; std::function<void()> action; };
     struct Slider { Rect area; std::function<void(double x, double y)> move; };
 
@@ -103,6 +104,7 @@ private:
     std::vector<Item> queue;                    // where the present tune came from
     int at = -1;
     std::filesystem::path folder;
+    std::string bundle;                         // the folder of bundled tunes on show, "/" for its top, or empty
     std::string serverPath, serverQuery, serverMore, token, secret;
     std::vector<std::string> serverBack;
     net::ServerInfo info;
@@ -132,6 +134,7 @@ private:
     void loadSettings();
     void refresh();
     void listLocal(const std::filesystem::path&);
+    void listBundle(const std::string&);
     void listServer(const std::string& path);
     void doSearch();
     void takeListing(const net::Listing&);

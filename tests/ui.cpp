@@ -55,6 +55,7 @@ int main(int argc, char** argv) {
             app.open({core::pathFromUtf8(argv[1])});
             wait(app, [&] { return player.current() && player.current()->complete; });
             if (what == "local") { app.show(ui::App::Tab::Local); app.open({fs::absolute(argv[1]).parent_path()}); }
+            else if (what == "bundle") { app.show(ui::App::Tab::Local); app.key(ui::Key::Escape); }
             else if (what == "server") app.show(ui::App::Tab::Server);
             else if (what == "info") app.show(ui::App::Tab::Info);
             else app.showPlayer();
@@ -77,6 +78,11 @@ int main(int argc, char** argv) {
     CHECK(core::writeFile(folder / "notes.txt", "no", 2));
     {
         ui::App app(desk, player, folder / "settings.json");
+        CHECK(app.rows() == 3); // a new user sees the bundled tunes: "..", and two folders
+        app.choose(1);
+        CHECK(app.rows() > 40);
+        app.choose(2);
+        CHECK(wait(app, [&] { return player.current() != nullptr; }));
         app.open({folder});
         app.resize(1320, 850, 1);
         app.paint();

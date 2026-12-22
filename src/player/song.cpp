@@ -131,7 +131,7 @@ std::string loadSong(const Source& from, const LoadOptions& o, Song& s, core::Pr
     const double limit = std::max(longestModule, wanted(o.song ? o.song : 1)), run = o.seconds > 0 ? o.seconds : limit;
     if (!pr::analyseModule(file, o.song, run, s.module, progress)) return s.module.error.empty() ? "The module cannot be played." : s.module.error;
     const auto& t = s.module;
-    s.title = core::cleanUtf8(t.info.title); s.format = core::cleanUtf8(t.info.format); s.remark = t.info.remark;
+    s.title = from.title.empty() ? core::cleanUtf8(t.info.title) : from.title; s.format = core::cleanUtf8(t.info.format); s.remark = t.info.remark;
     s.names = t.names;
     s.author = from.author;
     s.songs = t.info.songs; s.song = t.info.song; s.rate = t.info.rate;

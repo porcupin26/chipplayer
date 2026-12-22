@@ -39,6 +39,7 @@ void Player::stopWorker() {
 }
 
 void Player::open(std::shared_ptr<const Source> next, int number) {
+    if (!number) number = next->song;
     stopWorker();
     {
         std::lock_guard<std::mutex> guard(lock);

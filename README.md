@@ -25,9 +25,9 @@ Get the file for your system from the [releases](https://github.com/porcupin26/c
 
 On Linux, `apt install chipplayer` and `dnf install chipplayer` work too, once you have added [repo.dsys.org](https://repo.dsys.org).
 
-No tunes come with it. The [High Voltage SID Collection](https://www.hvsc.c64.org) and [Modland](https://ftp.modland.com) have plenty.
-
 ## Play tunes
+
+**Bundled tunes** has 107 well-known ones, from *Commando*, *International Karate +* and *The Last Ninja* on the C64 to *Turrican II*, *Shadow of the Beast* and *Space Debris* on the Amiga. They belong to their composers and publishers, not to this project: see [tunes/README.md](tunes/README.md). For more, there are the [High Voltage SID Collection](https://www.hvsc.c64.org) and [Modland](https://modland.com).
 
 **LOCAL** lists the tunes in a folder. Click one to play it; the ones below it follow. On a computer you can also drop files on the window, press **OPEN...**, or name them on the command line. On Android, **ADD FILES** copies tunes into the player.
 
@@ -68,7 +68,9 @@ cmake -G Ninja -B build && cmake --build build && ctest --test-dir build
 - **macOS:** add `-DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"` for both processors, then `packaging/macos/pack.sh`.
 - **Android:** `cd android && ./gradlew assembleRelease`, with JDK 21 and NDK 29.
 
-GitHub Actions builds all of them on every push, and publishes a release for every tag such as `v0.1.0`. The version is in `CMakeLists.txt`.
+Add `-DCHIPPLAYER_BUNDLE_TUNES=OFF` to leave out the bundled tunes.
+
+GitHub Actions builds all of them on every push, and publishes a release for every tag such as `v0.2.0`. The version is in `CMakeLists.txt`.
 
 ### Sign the Android app
 

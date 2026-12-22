@@ -21,6 +21,7 @@ struct Source {
     std::filesystem::path folder;
     std::vector<double> lengths;                        // seconds for each song in it, when somebody knows them
     std::string title, author;                          // for files that do not say
+    int song = 0;                                       // where to begin; 0 is the tune's own choice
 };
 
 struct Note { float start, end, pitch, level; bool noise; }; // seconds, MIDI note, 0..1
