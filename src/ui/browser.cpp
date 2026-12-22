@@ -197,6 +197,7 @@ void App::drawInfo(Canvas& c, Rect in) {
     screenButton(c, {x, y, 34, h}, "-", [=] { change(settings.endless > 60 ? -60 : -30); });
     c.text({x + 38, y, 64, h}, clockText(settings.endless), 12, t.bright, Font::Mono, Align::Center);
     screenButton(c, {x + 106, y, 34, h}, "+", [=] { change(settings.endless >= 60 ? 60 : 30); });
+    if (platform.hasAbout()) screenButton(c, {in.right() - 78, y, 70, h}, "ABOUT", [this] { platform.about(); });
     y += h + 8;
     c.line(in.x + 4, y, in.right() - 4, y, t.border);
     y += 4;

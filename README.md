@@ -12,6 +12,8 @@ A player for the music of the Commodore 64 and the Amiga, for Linux, Windows, ma
 
 It shares its engines and its look with the instruments [SidReaper](https://github.com/porcupin26/SidReaper) and [PaulaReaper](https://github.com/porcupin26/PaulaReaper).
 
+**Try it in your browser: [chipplayer.dsys.org](https://chipplayer.dsys.org)**
+
 ## Install
 
 Get the file for your system from the [releases](https://github.com/porcupin26/chipplayer/releases).
@@ -113,6 +115,10 @@ tizen package -t wgt -s ChipPlayer -o "$PWD/dist" -- "$PWD/dist/tizen"
 Add `-DCHIPPLAYER_BUNDLE_TUNES=OFF` to leave out the bundled tunes.
 
 GitHub Actions builds all but the TV app on every push, and publishes a release for every tag such as `v0.3.1`. The version is in `CMakeLists.txt`.
+
+### Website
+
+The player also runs in current browsers. `packaging/web/build.sh` makes the page in `dist/web/`, in the same container as the TV app. A server has to send it with the headers `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp`, because the player uses threads. `@BASE@` in `index.html` stands for the address of the other files.
 
 ### Sign the Android app
 

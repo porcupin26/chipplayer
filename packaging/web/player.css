@@ -1,0 +1,10 @@
+html, body { margin: 0; height: 100%; background: #1c1916; overflow: hidden; overscroll-behavior: none; }
+canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+#note { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center;
+        background: #1c1916; color: #eee4cc; font: 17px/1.5 system-ui, sans-serif; padding: 1em; }
+#note.gone { display: none; }
+#note h1 { font-size: 28px; margin: .4em 0 0; }
+.small { color: #a89c84; font-size: 14px; }
+a { color: #d5dc86; }
+#typing { display: none; position: fixed; left: 0; right: 0; top: 0; padding: 14px; background: #2b2068; border-bottom: 3px solid #6c5eb5; }
+#field { width: 100%; box-sizing: border-box; font: 18px ui-monospace, monospace; padding: 10px; background: #1c1450; color: #fff; border: 1px solid #b3a9f2; }

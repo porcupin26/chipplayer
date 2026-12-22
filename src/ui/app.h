@@ -26,6 +26,8 @@ class Platform {
 public:
     virtual ~Platform() = default;
     virtual bool television() const { return false; }    // seen from the sofa, and worked by a remote control
+    virtual bool hasAbout() const { return false; }      // a page that says whose the music is
+    virtual void about() {}
     virtual void openFiles() = 0;                       // asks for files and gives them to App::open
     enum class Text { Words, Exact, Secret };           // Exact is for addresses, which no keyboard should improve
     virtual void typing(bool on, Rect field, Text) = 0; // shows or hides the keyboard on a screen; pixels

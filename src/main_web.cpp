@@ -1,29 +1,38 @@
-// The app inside a web page, as Samsung's TVs run it. packaging/tizen/app.js shows the pictures, plays the sound and
-// hears the remote control.
+// The app inside a web page. packaging/tizen/app.js is the page for Samsung's TVs, packaging/web/player.js the one for
+// browsers: they show the pictures, play the sound, and pass on what is pressed.
 #include "ui/app.h"
 #include <atomic>
 #include <chrono>
 #include <cstdlib>
 #include <emscripten.h>
 #include <thread>
+#include <vector>
 
 EM_JS(void, page_typing, (int on, const char* text, int secret, double x, double y, double w, double h), { Module.page.typing(on, UTF8ToString(text), secret, x, y, w, h); });
 EM_JS(void, page_keep, (const char* settings), { Module.page.keep(UTF8ToString(settings)); });
+EM_JS(void, page_playing, (int on, const char* title), { if (Module.page.playing) Module.page.playing(on, UTF8ToString(title)); });
+EM_JS(void, page_open_files, (), { if (Module.page.openFiles) Module.page.openFiles(); });
+EM_JS(void, page_about, (), { if (Module.page.about) Module.page.about(); });
 EM_JS(char*, page_kept, (), { var s = Module.page.kept(), n = lengthBytesUTF8(s) + 1, p = _malloc(n); stringToUTF8(s, p, n); return p; });
 
 namespace {
 constexpr int ringSize = 1 << 14;    // frames; a power of two
 // The sound card's side reads this from JavaScript: written, read, and then the samples, left and right in turn.
 struct Ring { std::atomic<uint32_t> written{0}, read{0}; float samples[2 * ringSize]; } ring;
-const std::filesystem::path settingsFile = "/settings.json";
+const std::filesystem::path settingsFile = "/settings.json", library = "/tunes";
+enum Kind { Television, Desk, Touch };
 
 struct Page final : ui::Platform {
     ui::App* app = nullptr;
-    bool television() const override { return true; }
-    void openFiles() override {}
-    void typing(bool on, ui::Rect r, Text kind) override { page_typing(on, app && on ? app->text().c_str() : "", kind == Text::Secret, r.x, r.y, r.w, r.h); }
+    int kind = Television;
+    std::vector<std::filesystem::path> added;
+    bool television() const override { return kind == Television; }
+    bool hasAbout() const override { return kind != Television; }
+    void about() override { page_about(); }
+    void openFiles() override { page_open_files(); }
+    void typing(bool on, ui::Rect r, Text text) override { page_typing(on, app && on ? app->text().c_str() : "", text == Text::Secret, r.x, r.y, r.w, r.h); }
     std::string clipboard() override { return {}; }
-    void playing(bool, const std::string&) override {}
+    void playing(bool on, const std::string& title) override { page_playing(on, title.c_str()); }
 };
 Page page;
 player::Player* tunes = nullptr;
@@ -43,14 +52,16 @@ void sound(int ahead) {
 }
 
 extern "C" {
-EMSCRIPTEN_KEEPALIVE void* app_start(int width, int height, double scale, double rate, int ahead) {
+EMSCRIPTEN_KEEPALIVE void* app_start(int width, int height, double scale, double rate, int ahead, int kind) {
+    page.kind = kind;
     char* kept = page_kept();
     saved = kept;
     std::free(kept);
     if (!saved.empty()) core::writeFile(settingsFile, saved.data(), saved.size());
     tunes = new player::Player;
     tunes->prepare(rate);
-    page.app = new ui::App(page, *tunes, settingsFile);
+    page.app = new ui::App(page, *tunes, settingsFile, kind == Television ? std::filesystem::path() : library, kind == Touch);
+    if (kind != Television) page.app->show(ui::App::Tab::Server);
     page.app->resize(width, height, scale);
     std::thread(sound, ahead).detach();
     return &ring;
@@ -73,6 +84,29 @@ EMSCRIPTEN_KEEPALIVE void app_text(const char* text, int done) {
     if (done) page.app->key(ui::Key::Enter);
     else page.app->key(ui::Key::Escape);
 }
+
+// For browsers
+EMSCRIPTEN_KEEPALIVE void app_resize(int width, int height, double scale) { page.app->resize(width, height, scale); }
+EMSCRIPTEN_KEEPALIVE void app_tick(double now) { page.app->tick(now); } // when nobody looks, so that the next tune follows
+EMSCRIPTEN_KEEPALIVE void app_pointer(int what, double x, double y) {
+    if (what == 0) page.app->mouseDown(x, y);
+    else if (what == 1) page.app->mouseMove(x, y);
+    else page.app->mouseUp();
+}
+EMSCRIPTEN_KEEPALIVE void app_wheel(double x, double y, double notches) { page.app->wheel(x, y, notches); }
+EMSCRIPTEN_KEEPALIVE void app_press(int key) { page.app->key(ui::Key(key)); }
+EMSCRIPTEN_KEEPALIVE int app_wants_text() { return page.app->wantsText(); }
+EMSCRIPTEN_KEEPALIVE void app_type(const char* text) { page.app->type(text); }
+EMSCRIPTEN_KEEPALIVE void app_add(const char* name, const void* data, int size) {
+    const auto path = library / core::pathFromUtf8(core::safeFileName(name));
+    if (size > 0 && size <= 32 << 20 && core::writeFile(path, data, size_t(size))) page.added.push_back(path);
+}
+EMSCRIPTEN_KEEPALIVE void app_open_added() {
+    if (page.added.empty()) page.app->say("The files could not be read");
+    else page.app->open(page.added);
+    page.added.clear();
+}
+
 EMSCRIPTEN_KEEPALIVE void app_save() {
     page.app->save();
     const auto data = core::readFile(settingsFile, 1 << 20);

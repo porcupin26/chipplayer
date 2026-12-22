@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<meta name="description" content="Plays the music of the Commodore 64 and the Amiga in your browser, and shows what the sound chip does.">
+<meta name="theme-color" content="#1c1916">
+<title>ChipPlayer</title>
+<base href="@BASE@">
+<link rel="icon" href="icon.png">
+<link rel="stylesheet" href="player.css">
+</head>
+<body>
+<canvas id="screen"></canvas>
+<div id="note">
+  <img src="icon.png" width="96" height="96" alt="">
+  <h1>ChipPlayer</h1>
+  <p id="state">Loading&hellip;</p>
+  <noscript><p>The player needs JavaScript.</p></noscript>
+  <p class="small">The music of the Commodore 64 and the Amiga.<br><a href="/about">About, and whose music this is</a></p>
+</div>
+<div id="typing"><input id="field" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="go"></div>
+<input id="files" type="file" multiple hidden>
+<script src="chipplayer.js" defer></script>
+<script src="player.js" defer></script>
+</body>
+</html>
