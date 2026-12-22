@@ -1,12 +1,20 @@
 #include "ui/app.h"
 #include "core/json.h"
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstring>
 
 namespace ui {
 namespace fs = std::filesystem;
 namespace {
+// SID, MOD, TFMX: what the file's name says it is
+std::string typeOf(const std::string& path) {
+    auto type = core::plainName(path.substr(path.rfind('/') + 1)).second;
+    for (auto& c : type) c = char(std::toupper(static_cast<unsigned char>(c)));
+    return type.substr(0, 5);
+}
+
 // Warm case colours around screens in the C64's own palette
 constexpr Theme breadbin{0x1c1916, 0x35302a, 0x2a2621, 0x14110f, 0x4a443b, 0x17130f, 0xeee4cc, 0xa89c84, 0x6f6655,
                          0x2b2068, 0x6c5eb5, 0xb3a9f2, 0xe9e5ff, 0x1c1450, {0xe58a7c, 0x94d995, 0x74c8cf, 0xd5dc86}, 3, 0x9ae29b, 0xf0a8dc, 0xd5dc86};
@@ -226,7 +234,7 @@ void App::listLocal(const fs::path& where) {
         if (drive != where && fs::exists(drive, e)) { Item i; i.name = drive.string(); i.folder = true; i.path = drive; items.push_back(i); }
     }
 #endif
-    for (auto& f : found) { Item i; i.name = f.name; i.detail = f.detail; i.folder = f.folder; i.path = f.path; items.push_back(std::move(i)); }
+    for (auto& f : found) { Item i; i.name = f.name; i.type = f.detail.substr(0, 5); i.folder = f.folder; i.path = f.path; items.push_back(std::move(i)); }
     touchUp();
 }
 
@@ -259,6 +267,7 @@ void App::listBundle(const std::string& where) {
             Item i;
             i.name = tunes[k].title;
             i.detail = tunes[k].author;
+            i.type = typeOf(tunes[k].file);
             i.bundled = int(k);
             items.push_back(std::move(i));
         }
@@ -307,6 +316,7 @@ void App::takeListing(const net::Listing& l) {
         i.folder = e.folder;
         i.entry = e;
         i.detail = !e.author.empty() ? e.author : e.format;
+        if (!e.files.empty()) i.type = typeOf(e.files[0].name);
         items.push_back(std::move(i));
     }
     if (!l.next.empty()) { Item i; i.name = "MORE..."; i.more = true; items.push_back(i); }

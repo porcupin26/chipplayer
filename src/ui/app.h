@@ -78,7 +78,7 @@ public:
 private:
     enum class Page { Player, Tunes };
     enum class Shape { Wide, Tall, Short };     // a desk, a phone upright, a phone on its side
-    struct Item { std::string name, detail; bool folder = false; std::filesystem::path path; net::Entry entry; bool more = false; int bundled = -1; };
+    struct Item { std::string name, detail, type; bool folder = false; std::filesystem::path path; net::Entry entry; bool more = false; int bundled = -1; };
     struct Button { Rect area; std::function<void()> action; };
     struct Slider { Rect area; std::function<void(double x, double y)> move; };
 

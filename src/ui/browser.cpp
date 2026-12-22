@@ -141,9 +141,11 @@ void App::drawList(Canvas& c, Rect in) {
                             (item.entry.files.empty() ? playing->entry.files.empty() : !playing->entry.files.empty() && item.entry.files[0].url == playing->entry.files[0].url);
         if (chosen) c.fill(r, t.text);
         const Color ink = chosen ? t.screen : item.folder || item.more ? t.text : t.bright;
-        const double detail = item.detail.empty() ? 0 : std::min(r.w * .45, Canvas::textWidth(item.detail, size - 1, Font::Mono) + 8);
-        c.text({r.x + 6, r.y, r.w - 12 - detail, r.h}, (item.folder ? "/" : "") + item.name, size, ink, Font::Mono);
-        if (detail > 0) c.text({r.right() - 6 - detail + 8, r.y, detail - 8, r.h}, item.detail, size - 1, chosen ? t.screen : t.text, Font::Mono, Align::Right);
+        const double small = size - 1, type = item.type.empty() ? 0 : Canvas::textWidth("MODX", small, Font::Mono) + 8, room = r.w - type;
+        const double detail = item.detail.empty() ? 0 : std::min(room * .42, Canvas::textWidth(item.detail, small, Font::Mono) + 8);
+        c.text({r.x + 6, r.y, room - 12 - detail, r.h}, (item.folder ? "/" : "") + item.name, size, ink, Font::Mono);
+        if (detail > 0) c.text({r.x + room - 6 - detail + 8, r.y, detail - 8, r.h}, item.detail, small, chosen ? t.screen : t.text, Font::Mono, Align::Right);
+        if (type > 0) c.text({r.right() - type - 2, r.y, type - 2, r.h}, item.type, small, chosen ? Color(t.screen) : Color(t.text, .7f), Font::Mono, Align::Right);
         const Rect hit{r.x, std::max(r.y, listArea.y), r.w, std::min(r.bottom(), listArea.bottom()) - std::max(r.y, listArea.y)};
         if (hit.h > 0) buttons.push_back({hit, [this, i] { setFocus(Field::None); choose(i); if (shape != Shape::Wide && !items.empty() && at >= 0 && (server.fetching() || player.loading())) page = Page::Player; }});
     }
