@@ -21,9 +21,34 @@ Get the file for your system from the [releases](https://github.com/porcupin26/c
 | Linux | `.AppImage`, `.deb`, `.rpm` or `.tar.gz` | x86_64 and aarch64, glibc 2.35 or newer. Tune servers need `libcurl`, which most systems have. |
 | Windows 10 and 11 | `windows-x64.zip` | Unpack and start `ChipPlayer.exe`. |
 | macOS 11 and newer | `macos-universal.dmg` | The app is not notarized. After the first try to open it, allow it under System Settings, Privacy & Security. |
+| Samsung TV from 2020 | `samsung-tv.wgt` | See [Install on a Samsung TV](#install-on-a-samsung-tv). |
 | Android 7 and newer | `android.apk` | Allow your browser or file manager to install apps. |
 
 On Linux, `apt install chipplayer` and `dnf install chipplayer` work too, once you have added [repo.dsys.org](https://repo.dsys.org).
+
+### Install on a Samsung TV
+
+The TV app needs Tizen 5.5, which came with the models of 2020, or newer. **It has only been tried on a Q70T from 2020.** It is not in Samsung's store, so it is installed from a computer on the same network.
+
+1. **Get the tool.** Install [Tizen Studio with CLI](https://developer.samsung.com/smarttv/develop/getting-started/setting-up-sdk/installing-tv-sdk.html) on the computer. You only need `sdb`, which is in its `tools` folder.
+2. **Switch the TV to developer mode.** Open **Apps** on the TV and type `12345` on the remote or the number pad on the screen. Turn developer mode on and enter the IP address of your computer as the host PC. Then hold the power button until the TV restarts.
+3. **Download** `ChipPlayer-…-samsung-tv.wgt` from the [TV release](https://github.com/porcupin26/chipplayer/releases/tag/tv-v0.2.0) and rename it to `ChipPlayer.wgt`.
+4. **Install it.** Put your TV's address in the first line; it is in the TV's network settings.
+
+   ```bash
+   sdb connect 192.168.1.50
+   sdb push ChipPlayer.wgt /home/owner/share/tmp/sdk_tools/tmp/
+   sdb shell 0 vd_appinstall ChipPlay26 /home/owner/share/tmp/sdk_tools/tmp/ChipPlayer.wgt
+   ```
+
+   The last line should end with `install completed`.
+5. **Open it** from **Apps** on the TV. To have it on the home row, hold OK on it there and choose **Add to Home**.
+
+To update, install the new file in the same way. To remove it, use `sdb shell 0 vd_appuninstall ChipPlay26`.
+
+If the TV refuses the connection, the host PC address in step 2 is not your computer's. If it refuses the app, it may want a certificate of your own, as newer models do: make one with Samsung's Certificate Manager, then [sign the app yourself](#samsung-tv-app).
+
+On the remote, the arrows and OK move and select, Return goes back, and the channel buttons change the tune. The TV is slow, so C64 tunes use a lighter SID there, which is slightly less exact.
 
 ## Play tunes
 
@@ -68,16 +93,22 @@ cmake -G Ninja -B build && cmake --build build && ctest --test-dir build
 - **macOS:** add `-DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"` for both processors, then `packaging/macos/pack.sh`.
 - **Android:** `cd android && ./gradlew assembleRelease`, with JDK 21 and NDK 29.
 
-### Samsung TV
+### Samsung TV app
 
-There is a version for Samsung's TVs from 2020 on (Tizen 5.5), worked with the remote control. It has been tried on a Q70T only, and is not part of the releases. This makes an unsigned app in `dist/tizen/`:
+This makes the app in `dist/tizen/`, without a signature:
 
 ```bash
 docker build -t chipplayer-tizen packaging/tizen
 docker run --rm -u $(id -u):$(id -g) -v "$PWD:/src" -w /src chipplayer-tizen bash packaging/tizen/build.sh
 ```
 
-Sign it with Samsung's Tizen tools and install it on a TV in developer mode. The TV is slow, so C64 tunes use a lighter SID there, which is slightly less exact.
+To sign it, make a certificate and a profile once with Tizen Studio's command line tools, then pack the folder. Give full paths, and choose your own password:
+
+```bash
+tizen certificate -a ChipPlayer -p PASSWORD -f chipplayer
+tizen security-profiles add -n ChipPlayer -a ~/tizen-studio-data/keystore/author/chipplayer.p12 -p PASSWORD
+tizen package -t wgt -s ChipPlayer -o "$PWD/dist" -- "$PWD/dist/tizen"
+```
 
 Add `-DCHIPPLAYER_BUNDLE_TUNES=OFF` to leave out the bundled tunes.
 
