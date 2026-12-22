@@ -8,7 +8,7 @@ namespace ui {
 void App::screenButton(Canvas& c, Rect r, const std::string& label, std::function<void()> action, bool active) {
     const auto& t = theme();
     c.fill(r, active ? t.text : t.border);
-    c.text(r, label, touchScreen ? 12.5 : 11.5, active ? t.screen : c64() ? t.bright : t.dark, Font::Mono, Align::Center);
+    c.text(r, label, big ? 12.5 : 11.5, active ? t.screen : c64() ? t.bright : t.dark, Font::Mono, Align::Center);
     buttons.push_back({r, std::move(action)});
 }
 
@@ -16,7 +16,7 @@ void App::drawBrowser(Canvas& c) {
     const auto& t = theme();
     const Rect p = browser;
     c.round(p, 5, t.border);
-    const double tabH = touchScreen ? 32 : 24;
+    const double tabH = big ? 32 : 24;
     const Rect in{p.x + 8, p.y + 8 + tabH, p.w - 16, p.h - 16 - tabH};
     c.fill(in, t.screen);
     const char* const names[] = {"LOCAL", "SERVER", "INFO"};
@@ -56,7 +56,7 @@ double App::drawField(Canvas& c, Rect r, Field f, const std::string& hint) {
 
 void App::drawServerSetup(Canvas& c, Rect in) {
     const auto& t = theme();
-    const double x = in.x + 10, w = in.w - 20, h = touchScreen ? 38 : 26;
+    const double x = in.x + 10, w = in.w - 20, h = big ? 38 : 26;
     double y = in.y + 10;
     const auto line = [&](const std::string& s, Color color) { c.text({x, y, w, 17}, s, 12, color, Font::Mono); y += 17; };
     line("TUNE SERVER", t.bright);
@@ -75,14 +75,15 @@ void App::drawServerSetup(Canvas& c, Rect in) {
 
 void App::drawList(Canvas& c, Rect in) {
     const auto& t = theme();
-    const double x = in.x + 8, w = in.w - 16, h = touchScreen ? 34 : 20;
+    const double x = in.x + 8, w = in.w - 16, h = big ? 34 : 20;
     double y = in.y + 6;
     if (tab == Tab::Local) {
         const bool own = !library.empty();
-        screenButton(c, {x, y, 118, h}, own ? "ADD FILES" : "OPEN...", [this] { platform.openFiles(); });
-        if (own) screenButton(c, {x + 124, y, 90, h}, "REMOVE", [this] { if (!bundle.empty()) listLocal(library); removing = !removing; }, removing);
+        if (!tv) screenButton(c, {x, y, 118, h}, own ? "ADD FILES" : "OPEN...", [this] { platform.openFiles(); });
+        if (tv) y -= h + 5; // it has no files of its own to open
+        else if (own) screenButton(c, {x + 124, y, 90, h}, "REMOVE", [this] { if (!bundle.empty()) listLocal(library); removing = !removing; }, removing);
         else screenButton(c, {x + 124, y, 64, h}, "HOME", [this] { listLocal(core::homeFolder()); }, false);
-        if (!own && !player::bundledTunes().empty()) screenButton(c, {x + 194, y, w - 194, h}, "BUNDLED", [this] { listBundle("/"); }, !bundle.empty());
+        if (!own && !tv && !player::bundledTunes().empty()) screenButton(c, {x + 194, y, w - 194, h}, "BUNDLED", [this] { listBundle("/"); }, !bundle.empty());
         y += h + 5;
         std::string place = own ? (removing ? "Tap a tune to remove it" : "MY TUNES") : core::toUtf8(folder);
         if (!bundle.empty()) place = bundle == "/" ? "BUNDLED TUNES" : bundle == "c64" ? "COMMODORE 64" : "AMIGA AND PC";
@@ -106,8 +107,8 @@ void App::drawList(Canvas& c, Rect in) {
         }
         const std::string place = !serverQuery.empty() ? "Found: " + serverQuery : info.name + (serverPath.empty() ? "" : ": " + serverPath);
         c.text({x, y, w - 60, 17}, place, 12, t.text, Font::Mono);
-        screenButton(c, {x + w - 54, y - (touchScreen ? 2 : 0), 54, touchScreen ? 24. : 17.}, "SETUP", [this] { setup = true; });
-        y += touchScreen ? 26 : 20;
+        screenButton(c, {x + w - 54, y - (big ? 2 : 0), 54, big ? 24. : 17.}, "SETUP", [this] { setup = true; });
+        y += big ? 26 : 20;
     }
 
     c.line(in.x + 4, y, in.right() - 4, y, t.border);
@@ -126,7 +127,7 @@ void App::drawList(Canvas& c, Rect in) {
     }
     c.setClip(listArea);
     const bool bar = listHeight > listArea.h;
-    const double size = touchScreen ? 13.5 : 12;
+    const double size = big ? 13.5 : 12;
     const int first = int(listScroll / rowHeight), last = std::min(int(items.size()) - 1, int((listScroll + listArea.h) / rowHeight));
     const Item* playing = at >= 0 && at < int(queue.size()) ? &queue[size_t(at)] : nullptr;
     for (int i = first; i <= last; ++i) {
@@ -148,7 +149,7 @@ void App::drawList(Canvas& c, Rect in) {
         c.fill(track, t.dark);
         const double thumb = std::max(24., track.h * listArea.h / listHeight);
         c.fill({track.x + 1, track.y + (track.h - thumb) * listScroll / (listHeight - listArea.h), 7, thumb}, t.border);
-        sliders.push_back({{track.x - (touchScreen ? 14 : 2), track.y, track.w + (touchScreen ? 14 : 2), track.h}, [this, track, thumb](double, double y) {
+        sliders.push_back({{track.x - (big ? 14 : 2), track.y, track.w + (big ? 14 : 2), track.h}, [this, track, thumb](double, double y) {
             listScroll = std::clamp((y - track.y - thumb / 2) / (track.h - thumb), 0., 1.) * (listHeight - listArea.h);
         }});
     }
@@ -156,7 +157,7 @@ void App::drawList(Canvas& c, Rect in) {
 
 void App::drawInfo(Canvas& c, Rect in) {
     const auto& t = theme();
-    const double x = in.x + 8, w = in.w - 16, h = touchScreen ? 32 : 20;
+    const double x = in.x + 8, w = in.w - 16, h = big ? 32 : 20;
     double y = in.y + 8;
     const auto line = [&](const std::string& s, Color color) {
         if (s.empty()) return;

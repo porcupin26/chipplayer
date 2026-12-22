@@ -86,6 +86,9 @@ private:
      */
     ExternalFilter externalFilter;
 
+    /// ChipPlayer change: counts the cycles between two steps of the analog half
+    unsigned int analogPhase = 0;
+
     /// SID voices
     Voice voice[3];
 
@@ -457,6 +460,7 @@ int SID::clock(unsigned int cycles, int16_t* buf)
                 clockWaveGen();
                 clockEnvGen();
 
+                if (analogStep > 1 && ++analogPhase % analogStep != 0) continue; // ChipPlayer change
                 int32_t output = clockFilt();
                 if (unlikely(resampler->input(output)))
                 {
@@ -498,6 +502,7 @@ int SID::clock(int16_t* buf, int bufSize)
                 clockWaveGen();
                 clockEnvGen();
 
+                if (analogStep > 1 && ++analogPhase % analogStep != 0) continue; // ChipPlayer change
                 int32_t output = clockFilt();
                 if (unlikely(resampler->input(output)))
                 {

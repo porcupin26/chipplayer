@@ -17,13 +17,13 @@ constexpr double deskW = 1320, deskH = 850;
 }
 
 App::App(Platform& p, player::Player& pl, const fs::path& file, const fs::path& own, bool touch)
-    : platform(p), player(pl), settingsFile(file), library(own), touchScreen(touch) {
+    : platform(p), player(pl), settingsFile(file), library(own), touchScreen(touch), tv(p.television()), big(touch || tv) {
     folder = library.empty() ? core::homeFolder() : library;
     loadSettings();
     player.apply(settings);
-    rowHeight = touchScreen ? 36 : 19;
+    rowHeight = touchScreen ? 36 : tv ? 27 : 19;
     if (!library.empty()) { std::error_code ec; fs::create_directories(library, ec); }
-    if (!bundle.empty() && !player::bundledTunes().empty()) listBundle(bundle); else listLocal(folder);
+    if ((tv || !bundle.empty()) && !player::bundledTunes().empty()) listBundle(bundle.empty() ? "/" : bundle); else listLocal(folder);
     if (!address.empty()) { server.configure(address, secret); server.connect(); } else setup = true;
 }
 App::~App() { save(); }
@@ -164,13 +164,15 @@ bool App::tick(double now) {
             skipped = 0;
             wasPlaying = true;
         }
-        touchUp();
+        if (!error.empty()) touchUp();
     }
     if (shown != player.current()) {
         const bool other = !shown || !player.current() || shown->title != player.current()->title;
+        // More of the same tune changes only what is drawn all the time.
+        const bool more = !other && shown->song == player.current()->song && shown->length == player.current()->length && shown->channels.size() == player.current()->channels.size() && shown->rate == player.current()->rate;
         shown = player.current();
         if (shown && other) platform.playing(player.playing(), shown->title);
-        touchUp();
+        if (!more) touchUp();
     }
     if (player.finished() && shown && shown->complete) {
         if (repeat) { player.seek(0); player.play(true); }
@@ -187,7 +189,7 @@ bool App::tick(double now) {
     } else if (!pressed) speed = 0;
 
     moving = player.playing() || player.loading() || server.listing() || server.fetching() || speed != 0;
-    return moving || dirty;
+    return moving || dirty || nudged;
 }
 
 // --- tunes -------------------------------------------------------------------------------------------
@@ -236,7 +238,8 @@ void App::listBundle(const std::string& where) {
     up.name = "..";
     up.folder = true;
     if (where != "/") { up.bundled = 0; up.path = "/"; } else up.path = library.empty() ? core::homeFolder() : library;
-    items.push_back(up);
+    if (!tv || where != "/") items.push_back(up);
+    listRow = tv ? 0 : -1;
     const auto& tunes = player::bundledTunes();
     if (where == "/") {
         for (const auto& [id, name] : folders) {
@@ -293,7 +296,7 @@ void App::takeListing(const net::Listing& l) {
     serverQuery = l.query;
     serverMore = l.next;
     if (tab != Tab::Server) return; // it is asked for again when the list is shown
-    if (!l.more) { items.clear(); listScroll = speed = 0; }
+    if (!l.more) { items.clear(); listScroll = speed = 0; if (listRow > 0) listRow = 0; }
     while (!items.empty() && items.back().more) items.pop_back();
     if (!l.more && l.query.empty() && !l.path.empty()) { Item i; i.name = ".."; i.folder = true; i.entry.folder = true; items.push_back(i); }
     for (const auto& e : l.entries) {
@@ -405,6 +408,98 @@ bool App::back() {
     if (tab != Tab::Info && !items.empty() && items[0].name == "..") { choose(0); return true; }
     if (tab == Tab::Server && !serverQuery.empty()) { search.clear(); listServer(serverPath); return true; }
     return false;
+}
+
+void App::fill(const std::string& s) {
+    if (auto* text = fieldText()) *text = core::cleanUtf8(s).substr(0, 1000);
+    fresh = false;
+    touchUp();
+}
+
+// --- a remote control -------------------------------------------------------------------------------
+
+Rect App::cursorArea() const {
+    if (listRow >= 0 && listArea.h > 0 && tab != Tab::Info && listRow < int(items.size()))
+        return {listArea.x, listArea.y + listRow * rowHeight - listScroll, listArea.w - (listHeight > listArea.h ? 11 : 0), rowHeight};
+    // The smallest thing at that place, or the nearest one when it is gone
+    const Button* best = nullptr;
+    double score = 1e18;
+    for (const auto& b : buttons) {
+        const double dx = std::max({b.area.x - cursor.x, cursor.x - b.area.right(), 0.}), dy = std::max({b.area.y - cursor.y, cursor.y - b.area.bottom(), 0.});
+        const double s = (dx * dx + dy * dy) * 1e6 + b.area.w * b.area.h;
+        if (s < score) { score = s; best = &b; }
+    }
+    return best ? best->area : Rect{};
+}
+
+// Scrolls half a page at a time: a TV takes a while to draw the list anew.
+void App::showRow() {
+    const double top = listRow * rowHeight;
+    if (top >= listScroll && top + rowHeight <= listScroll + listArea.h) return;
+    listScroll = std::clamp(top - listArea.h / 2, 0., std::max(0., listHeight - listArea.h));
+    touchUp();
+}
+
+void App::move(int dx, int dy) {
+    const Rect from = cursorArea();
+    if (listRow >= 0 && dy) {
+        if (listRow + dy >= 0 && listRow + dy < int(items.size())) {
+            listRow += dy;
+            showRow();
+            return;
+        }
+        if (dy > 0) return;
+    }
+    const Point c{from.x + from.w / 2, from.y + from.h / 2};
+    const Button* best = nullptr;
+    double score = 1e18;
+    for (const auto& b : buttons) {
+        const Rect& r = b.area;
+        const Point to{r.x + r.w / 2, r.y + r.h / 2};
+        const double along = dx ? (to.x - c.x) * dx : (to.y - c.y) * dy;
+        if (along < 3) continue;
+        // How far apart they are across the direction, once they no longer overlap
+        const double across = dx ? std::max({r.y - from.bottom(), from.y - r.bottom(), 0.}) : std::max({r.x - from.right(), from.x - r.right(), 0.});
+        if (dy && across > 0 && listArea.contains(to.x, to.y)) continue; // the list is entered from the side
+        const double gap = dx ? std::max(0., dx > 0 ? r.x - from.right() : from.x - r.right()) : std::max(0., dy > 0 ? r.y - from.bottom() : from.y - r.bottom());
+        const double s = gap + 4 * across + (across > 0 ? 400 : 0) + .05 * along + .3 * std::abs(dx ? to.y - c.y : to.x - c.x);
+        if (s < score) { score = s; best = &b; }
+    }
+    if (!best) return;
+    cursor = {best->area.x + best->area.w / 2, best->area.y + best->area.h / 2};
+    const bool row = tab != Tab::Info && !items.empty() && listArea.contains(cursor.x, cursor.y);
+    listRow = row ? std::clamp(int((cursor.y - listArea.y + listScroll) / rowHeight), 0, int(items.size()) - 1) : -1;
+    if (row) showRow();
+}
+
+void App::remote(Key k) {
+    if (dirty) paint(); // where things are now
+    switch (k) {
+    case Key::Left: move(-1, 0); nudged = true; return;
+    case Key::Right: move(1, 0); nudged = true; return;
+    case Key::Up: move(0, -1); nudged = true; return;
+    case Key::Down: move(0, 1); nudged = true; return;
+    case Key::Enter: {
+        if (listRow >= 0 && listRow < int(items.size()) && listArea.h > 0) {
+            const auto before = bundle + "|" + serverPath;
+            const bool folder = items[size_t(listRow)].folder;
+            choose(listRow);
+            if (folder && before != bundle + "|" + serverPath) listRow = 0;
+            break;
+        }
+        const Rect r = cursorArea();
+        for (size_t i = buttons.size(); i-- > 0;) {
+            const Rect& b = buttons[i].area;
+            if (b.x != r.x || b.y != r.y || b.w != r.w || b.h != r.h) continue;
+            const auto action = buttons[i].action;
+            action();
+            break;
+        }
+        break;
+    }
+    default: key(k);
+    }
+    touchUp();
 }
 
 void App::toggle() {
@@ -533,6 +628,7 @@ void App::key(Key k) {
 // --- painting -----------------------------------------------------------------------------------------------
 
 const Canvas& App::paint() {
+    nudged = false;
     if (dirty) {
         dirty = false;
         layout();
@@ -565,6 +661,8 @@ void App::drawLive(Canvas& c) {
     if (rollArea.w > 0) drawRoll(c);
     drawTransportLive(c);
     c.clearClip();
+    if (tv && focus == Field::None)
+        if (const Rect r = cursorArea(); r.w > 0) { c.frame(r.inset(-3), 5, 0x000000, 2); c.frame(r.inset(-2), 5, 0xffffff, 2.5); }
 }
 
 std::string clockText(double seconds) {

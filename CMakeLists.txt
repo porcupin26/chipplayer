@@ -9,6 +9,7 @@ if(MSVC)
 endif()
 
 option(CHIPPLAYER_APP "Build the player itself, not only its engine and tests" ON)
+option(CHIPPLAYER_LIGHT_SID "A SID that takes a third of the time and is slightly less exact" OFF)
 option(CHIPPLAYER_TESTS "Build the test programs" ON)
 option(CHIPPLAYER_BUNDLE_TUNES "Put the tunes from tunes/ into the player" ON)
 set(CMAKE_CXX_STANDARD 17)
@@ -40,7 +41,7 @@ configure_file(${residfp}/residfp/sidversion.h.in "${generated}/residfp/residfp/
 file(GLOB residfp_sources CONFIGURE_DEPENDS ${residfp}/*.cpp ${residfp}/resample/*.cpp)
 add_library(residfp STATIC ${residfp_sources} ${residfp}/residfp/residfp.cpp ${residfp}/version.cc)
 target_include_directories(residfp PUBLIC ${residfp} "${generated}/residfp")
-target_compile_definitions(residfp PUBLIC RESIDFP_EXTERN=)
+target_compile_definitions(residfp PUBLIC RESIDFP_EXTERN= $<$<BOOL:${CHIPPLAYER_LIGHT_SID}>:RESIDFP_LIGHT>)
 target_link_libraries(residfp PUBLIC Threads::Threads)
 target_compile_options(residfp PRIVATE -w -ffast-math -fno-unsafe-math-optimizations)
 
@@ -84,7 +85,7 @@ target_include_directories(uade INTERFACE third_party) # not embed/ itself: its 
 set(players "${generated}/players.S")
 file(GLOB_RECURSE player_files CONFIGURE_DEPENDS ${uade}/players/*)
 add_custom_command(OUTPUT "${players}"
-  COMMAND ${CMAKE_COMMAND} "-DOUT=${players}" "-DDIR=${CMAKE_CURRENT_SOURCE_DIR}/${uade}" -DTABLE=paulaFiles "-DFILES=eagleplayer.conf score" -DFOLDERS=players
+  COMMAND ${CMAKE_COMMAND} "-DOUT=${players}" "-DDIR=${CMAKE_CURRENT_SOURCE_DIR}/${uade}" -DTABLE=paulaFiles -DWASM=${EMSCRIPTEN} "-DFILES=eagleplayer.conf score" -DFOLDERS=players
           -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/embed-files.cmake"
   DEPENDS cmake/embed-files.cmake ${uade}/score ${uade}/eagleplayer.conf ${player_files}
   VERBATIM)
@@ -126,7 +127,7 @@ if(CHIPPLAYER_BUNDLE_TUNES)
 endif()
 set(bundle "${generated}/bundle.S")
 add_custom_command(OUTPUT "${bundle}"
-  COMMAND ${CMAKE_COMMAND} "-DOUT=${bundle}" "-DDIR=${CMAKE_CURRENT_SOURCE_DIR}/tunes" -DTABLE=bundledFiles ${bundle_what}
+  COMMAND ${CMAKE_COMMAND} "-DOUT=${bundle}" "-DDIR=${CMAKE_CURRENT_SOURCE_DIR}/tunes" -DTABLE=bundledFiles -DWASM=${EMSCRIPTEN} ${bundle_what}
           -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/embed-files.cmake"
   DEPENDS cmake/embed-files.cmake ${tune_files}
   VERBATIM)
@@ -163,6 +164,8 @@ elseif(APPLE)
   target_link_libraries(core PUBLIC "-framework Foundation")
 elseif(ANDROID)
   target_sources(core PRIVATE src/net/http_android.cpp)
+elseif(EMSCRIPTEN)
+  target_sources(core PRIVATE src/net/http_web.cpp)
 else()
   target_sources(core PRIVATE src/net/http_linux.cpp)
   target_link_libraries(core PUBLIC ${CMAKE_DL_LIBS})
@@ -186,6 +189,13 @@ if(CHIPPLAYER_TESTS AND NOT ANDROID)
   endif()
 endif()
 
+if(EMSCRIPTEN) # the app for Samsung TVs, see packaging/tizen
+  add_executable(chipplayer src/main_web.cpp)
+  target_link_libraries(chipplayer PRIVATE core)
+  target_link_options(chipplayer PRIVATE -sMODULARIZE -sEXPORT_NAME=ChipPlayer -sINITIAL_MEMORY=256MB -sSTACK_SIZE=1MB -sDEFAULT_PTHREAD_STACK_SIZE=2MB
+    -sPTHREAD_POOL_SIZE=6 -sMIN_CHROME_VERSION=69 -sENVIRONMENT=web,worker -sEXPORTED_FUNCTIONS=_main,_malloc,_free -sEXPORTED_RUNTIME_METHODS=ccall -Wno-compatibility)
+  return()
+endif()
 if(NOT CHIPPLAYER_APP)
   return()
 endif()

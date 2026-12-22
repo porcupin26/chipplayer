@@ -3,6 +3,7 @@
 #include "chip.h"
 #include "core/progress.h"
 #include <array>
+#include <functional>
 #include <atomic>
 #include <string>
 #include <vector>
@@ -47,5 +48,7 @@ using core::Progress;
 constexpr size_t maxTuneSize = 1 << 20;
 
 // song 0 is the tune's default. Returns false and sets `error` when the data is not a playable tune.
-bool analyseTune(const std::vector<uint8_t>& file, int song, double seconds, TuneAnalysis& out, Progress* progress = nullptr);
+// `partial` is given all that has been recorded so far, each time another `every` seconds are there.
+bool analyseTune(const std::vector<uint8_t>& file, int song, double seconds, TuneAnalysis& out, Progress* progress = nullptr,
+                 double every = 0, const std::function<void(TuneAnalysis&&)>& partial = {});
 }

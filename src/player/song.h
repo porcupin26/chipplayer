@@ -4,6 +4,7 @@
 #include "core/progress.h"
 #include "sid/tune.h"
 #include <filesystem>
+#include <functional>
 #include <map>
 #include <memory>
 #include <string>
@@ -50,6 +51,8 @@ struct LoadOptions {
     int song = 0;                      // from 1; 0 is the tune's own choice
     double seconds = 0;                // run only this much; 0 runs all of it
     double endless = 180;              // how long to play a tune that never ends
+    double every = 0;                  // for slow machines: hands over a SID tune in parts of this many seconds
+    std::function<void(std::shared_ptr<Song>)> partial;
 };
 // Returns a message when it cannot be played, and an empty text when all is well.
 std::string loadSong(const Source&, const LoadOptions&, Song&, core::Progress* = nullptr);

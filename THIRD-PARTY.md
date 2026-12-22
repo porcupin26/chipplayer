@@ -14,7 +14,7 @@
 | [stb_truetype](https://github.com/nothings/stb) | 1.28 | MIT or public domain | Text |
 | [DejaVu fonts](https://dejavu-fonts.github.io) | subsets | Bitstream Vera licence | Text |
 
-libresidfp, libsidplayfp, UADE, OpenMPT, libxmp and Hively are here as [SidReaper](https://github.com/porcupin26/SidReaper) and [PaulaReaper](https://github.com/porcupin26/PaulaReaper) use them, and so are parts of the player's own code. Changes are marked "SidReaper change" or "PaulaReaper change" in the source.
+libresidfp, libsidplayfp, UADE, OpenMPT, libxmp and Hively are here as [SidReaper](https://github.com/porcupin26/SidReaper) and [PaulaReaper](https://github.com/porcupin26/PaulaReaper) use them, and so are parts of the player's own code. Changes are marked "SidReaper change", "PaulaReaper change" or "ChipPlayer change" in the source.
 
 ## The replayers
 

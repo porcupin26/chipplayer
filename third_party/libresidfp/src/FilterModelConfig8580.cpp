@@ -26,6 +26,7 @@
 #include "OpAmp.h"
 
 #include <mutex>
+#include <functional>
 #include <thread>
 
 #if defined(HAVE_CXX20) && defined(__cpp_lib_jthread)
@@ -193,7 +194,9 @@ FilterModelConfig8580::FilterModelConfig8580() :
         buildResonanceTable(opampModel, resGain);
     };
 
-#ifdef HAVE_JTHREADS
+#if defined(__EMSCRIPTEN__) && !defined(__EMSCRIPTEN_PTHREADS__) // ChipPlayer change: a web page without threads builds them in turn
+    struct sidThread { explicit sidThread(const std::function<void()>& f) { f(); } void join() {} };
+#elif defined(HAVE_JTHREADS)
     using sidThread = std::jthread;
 #else
     using sidThread = std::thread;

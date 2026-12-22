@@ -19,14 +19,16 @@ using libsidplayfp::EVENT_CLOCK_PHI1;
 
 // --- capture --------------------------------------------------------------------------
 
-// Stands in for the SID chip. It notes every register write with its cycle, and runs the digital half of
-// the chip because some tunes read it back, as a random number or a modulation source.
+// Stands in for the SID chip. It notes every register write with its cycle. Some tunes read the chip back, as a random
+// number or a modulation source. Only then its digital half has to run, and it catches up with all that happened.
 class CaptureSid final : public libsidplayfp::sidemu {
 public:
     CaptureSid(sidbuilder* builder, int chip, std::vector<SidWrite>& log) : sidemu(builder), chip(chip), log(log) { reset(0); }
 
     void reset(uint8_t volume) override {
         m_accessClk = 0;
+        pending = waiting = 0;
+        queue.clear();
         sid.reset(volume);
         // The machine sets the volume at reset. Without it a replay would thump when the tune sets it again.
         if (volume) log.push_back({0, uint8_t(chip), 0x18, volume});
@@ -48,16 +50,31 @@ public:
 protected:
     void write(uint_least8_t addr, uint8_t data) override {
         clock();
-        catchUp(); // every write counts: reading a write-only register returns the last byte on the bus
-        sid.write(addr, data);
+        queue.push_back({pending, uint8_t(addr), data}); // every write counts: reading a write-only register returns the last byte on the bus
+        waiting += pending;
+        pending = 0;
         if (addr < registerCount) log.push_back({uint32_t(now()), uint8_t(chip), uint8_t(addr), data});
     }
 
 private:
+    void run(event_clock_t cycles) {
+        for (; cycles > 0; cycles -= 1000000) sid.run(unsigned(std::min<event_clock_t>(cycles, 1000000)));
+    }
     void catchUp() {
-        sid.run(unsigned(std::min<event_clock_t>(pending, 2000000)));
+        constexpr event_clock_t longest = 10000000; // what came before the last ten seconds no longer matters
+        for (const auto& w : queue) {
+            if (waiting < longest) run(w.before);
+            waiting -= w.before;
+            sid.write(w.reg, w.value);
+        }
+        queue.clear();
+        waiting = 0;
+        run(std::min(pending, longest));
         pending = 0;
     }
+    struct Waiting { event_clock_t before; uint8_t reg, value; };
+    std::vector<Waiting> queue;
+    event_clock_t waiting = 0; // cycles before the writes in the queue
     const int chip;
     std::vector<SidWrite>& log;
     Readback sid;
@@ -184,7 +201,7 @@ std::string latin1ToUtf8(const char* text) {
 }
 }
 
-bool analyseTune(const std::vector<uint8_t>& file, int song, double seconds, TuneAnalysis& out, Progress* progress) {
+bool analyseTune(const std::vector<uint8_t>& file, int song, double seconds, TuneAnalysis& out, Progress* progress, double every, const std::function<void(TuneAnalysis&&)>& partial) {
     out = {};
     if (file.empty() || file.size() > maxTuneSize) {
         out.error = "This is not a SID tune.";
@@ -237,6 +254,14 @@ bool analyseTune(const std::vector<uint8_t>& file, int song, double seconds, Tun
         const auto total = uint32_t(seconds * r.config.clock());
         r.start = r.cycles = origin;
         const double nominalFrame = i.ntsc ? 17095 : 19656;
+        const bool ownInterrupts = info->playAddr() == 0;
+        const auto finish = [&](TuneAnalysis& t) {
+            double nominal = nominalFrame;
+            if (!ownInterrupts && info->songSpeed() == SidTuneInfo::SPEED_CIA_1A) nominal = player.getCia1TimerA() + 1.;
+            if (nominal < 200) nominal = nominalFrame;
+            buildFrames(t, nominal, ownInterrupts);
+        };
+        double due = every;
         size_t seen = log.size();
         uint32_t quietSince = 0;
         for (uint32_t done = 0; done < total; done = r.cycles - origin) {
@@ -252,6 +277,15 @@ bool analyseTune(const std::vector<uint8_t>& file, int song, double seconds, Tun
             const auto now = uint32_t(builder.chips[0]->now());
             if (now <= r.cycles) break;
             r.cycles = now;
+            if (partial && every > 0 && log.size() > early + 4 && (now - origin) / r.config.clock() >= due) {
+                due += every;
+                TuneAnalysis t;
+                t.info = i;
+                t.recording = r;
+                t.recording.writes = log;
+                finish(t);
+                partial(std::move(t));
+            }
             if (log.size() != seen) { seen = log.size(); quietSince = done; }
             else if (done - quietSince > 8 * uint32_t(r.config.clock())) { // it has ended
                 out.ended = true;
@@ -261,11 +295,7 @@ bool analyseTune(const std::vector<uint8_t>& file, int song, double seconds, Tun
         }
         r.writes = std::move(log);
 
-        const bool ownInterrupts = info->playAddr() == 0;
-        double nominal = nominalFrame;
-        if (!ownInterrupts && info->songSpeed() == SidTuneInfo::SPEED_CIA_1A) nominal = player.getCia1TimerA() + 1.;
-        if (nominal < 200) nominal = nominalFrame;
-        buildFrames(out, nominal, ownInterrupts);
+        finish(out);
         player.load(nullptr);
     }
     if (progress) progress->done = 1;

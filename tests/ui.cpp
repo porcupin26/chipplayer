@@ -5,6 +5,7 @@
 #include "ui/app.h"
 #include <algorithm>
 #include <chrono>
+#include <cstdlib>
 #include <tuple>
 #include <cstring>
 #include <fstream>
@@ -13,6 +14,8 @@
 namespace {
 struct Desk final : ui::Platform {
     int asked = 0;
+    bool tv = false;
+    bool television() const override { return tv; }
     void openFiles() override { ++asked; }
     void typing(bool, ui::Rect, Text) override {}
     std::string clipboard() override { return "tunes.example.org/"; }
@@ -114,6 +117,41 @@ int main(int argc, char** argv) {
         CHECK(wait(app, [&] { return !app.status().empty(); }));
     }
     CHECK(fs::exists(folder / "settings.json"));
+
+    // With a remote control: down to the first folder's third tune, then to the buttons and back
+    if (!player::bundledTunes().empty()) {
+        desk.tv = true;
+        ui::App app(desk, player, folder / "tv.json");
+        app.resize(1280, 720, 1);
+        app.paint();
+        CHECK(app.rows() == 2);
+        app.remote(ui::Key::Enter);
+        CHECK(app.rows() > 40);
+        for (auto k : {ui::Key::Down, ui::Key::Down, ui::Key::Down, ui::Key::Enter}) app.remote(k);
+        CHECK(wait(app, [&] { return player.current() != nullptr; }));
+        const auto first = player.current();
+        app.remote(ui::Key::Down);
+        app.remote(ui::Key::Enter);
+        CHECK(wait(app, [&] { return player.current() && player.current() != first && player.current()->title != first->title; }));
+        if (const char* path = std::getenv("TV_PICTURE")) { player.render(out.data(), 480); app.tick(now()); write(app.paint(), path); }
+        // From the list to the right and down there has to be a way to the pause button.
+        app.remote(ui::Key::Right);
+        for (int i = 0; i < 12; ++i) app.remote(ui::Key::Down);
+        if (const char* path = std::getenv("TV_PICTURE")) write(app.paint(), path);
+        app.remote(ui::Key::Right); // from "previous" to "pause"
+        CHECK(player.playing());
+        app.remote(ui::Key::Enter);
+        CHECK(!player.playing() && player.current());
+        CHECK(app.back());
+        CHECK(app.rows() == 2);
+        CHECK(!app.back());
+        // Any walk is safe, and never loses the cursor.
+        const ui::Key walk[] = {ui::Key::Left, ui::Key::Right, ui::Key::Up, ui::Key::Down, ui::Key::Enter};
+        uint32_t seed = 7;
+        for (int i = 0; i < 3000; ++i) { seed = seed * 1664525 + 1013904223; app.remote(walk[(seed >> 16) % 5]); if (i % 7 == 0) app.tick(now()); }
+        app.paint();
+        while (app.back()) {}
+    }
     fs::remove_all(folder);
     std::printf(failures ? "%d failed\n" : "all good\n", failures);
     return failures != 0;

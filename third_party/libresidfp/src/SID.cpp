@@ -525,6 +525,7 @@ void SID::write(int offset, uint8_t value)
 
 void SID::setSamplingParameters(double clockFrequency, SamplingMethod method, double samplingFrequency)
 {
+    clockFrequency /= analogStep;
     externalFilter.setClockFrequency(clockFrequency);
 
     switch (method)

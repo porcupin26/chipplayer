@@ -109,16 +109,27 @@ std::string loadSong(const Source& from, const LoadOptions& o, Song& s, core::Pr
         int song = o.song;
         if (!song) song = from.data[0x10] << 8 | from.data[0x11]; // the start song in the header
         const double all = wanted(song), run = o.seconds > 0 ? std::min(o.seconds, all) : all;
-        if (!sr::analyseTune(from.data, o.song, run, s.sid, progress)) return s.sid.error.empty() ? "The tune cannot be played." : s.sid.error;
-        const auto& t = s.sid;
-        s.title = t.info.title; s.author = t.info.author; s.released = t.info.released;
-        s.format = std::string(t.info.is8580 ? "8580" : "6581") + (t.info.ntsc ? " NTSC" : " PAL") + (t.info.chips > 1 ? ", " + std::to_string(t.info.chips) + " SIDs" : "");
-        s.songs = t.info.songs; s.song = t.info.song; s.rate = t.info.playRate;
-        s.recorded = (t.recording.cycles - t.recording.start) / t.recording.config.clock();
-        s.ended = t.ended;
-        s.complete = s.ended || run >= all;
-        s.length = s.ended ? s.recorded : std::min(all, s.complete ? s.recorded : all);
-        sidNotes(s);
+        const auto finish = [&](Song& s, bool last) {
+            s.machine = Machine::C64;
+            const auto& t = s.sid;
+            s.title = t.info.title; s.author = t.info.author; s.released = t.info.released;
+            s.format = std::string(t.info.is8580 ? "8580" : "6581") + (t.info.ntsc ? " NTSC" : " PAL") + (t.info.chips > 1 ? ", " + std::to_string(t.info.chips) + " SIDs" : "");
+            s.songs = t.info.songs; s.song = t.info.song; s.rate = t.info.playRate;
+            s.recorded = (t.recording.cycles - t.recording.start) / t.recording.config.clock();
+            s.ended = t.ended;
+            s.complete = last && (s.ended || run >= all);
+            s.length = s.ended ? s.recorded : std::min(all, s.complete ? s.recorded : all);
+            sidNotes(s);
+        };
+        const auto part = [&](sr::TuneAnalysis&& t) {
+            auto early = std::make_shared<Song>();
+            early->sid = std::move(t);
+            finish(*early, false);
+            o.partial(std::move(early));
+        };
+        if (!sr::analyseTune(from.data, o.song, run, s.sid, progress, o.partial ? o.every : 0, o.partial ? std::function<void(sr::TuneAnalysis&&)>(part) : nullptr))
+            return s.sid.error.empty() ? "The tune cannot be played." : s.sid.error;
+        finish(s, true);
         return {};
     }
 

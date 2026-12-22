@@ -68,9 +68,20 @@ cmake -G Ninja -B build && cmake --build build && ctest --test-dir build
 - **macOS:** add `-DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"` for both processors, then `packaging/macos/pack.sh`.
 - **Android:** `cd android && ./gradlew assembleRelease`, with JDK 21 and NDK 29.
 
+### Samsung TV
+
+There is a version for Samsung's TVs from 2020 on (Tizen 5.5), worked with the remote control. It has been tried on a Q70T only, and is not part of the releases. This makes an unsigned app in `dist/tizen/`:
+
+```bash
+docker build -t chipplayer-tizen packaging/tizen
+docker run --rm -u $(id -u):$(id -g) -v "$PWD:/src" -w /src chipplayer-tizen bash packaging/tizen/build.sh
+```
+
+Sign it with Samsung's Tizen tools and install it on a TV in developer mode. The TV is slow, so C64 tunes use a lighter SID there, which is slightly less exact.
+
 Add `-DCHIPPLAYER_BUNDLE_TUNES=OFF` to leave out the bundled tunes.
 
-GitHub Actions builds all of them on every push, and publishes a release for every tag such as `v0.2.0`. The version is in `CMakeLists.txt`.
+GitHub Actions builds all but the TV app on every push, and publishes a release for every tag such as `v0.2.0`. The version is in `CMakeLists.txt`.
 
 ### Sign the Android app
 

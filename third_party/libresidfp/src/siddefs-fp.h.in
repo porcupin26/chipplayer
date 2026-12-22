@@ -96,4 +96,11 @@ const char* residfp_version_string = "@PACKAGE_VERSION@";
 #define RESIDFP_INLINING @RESIDFP_INLINING@
 #define RESIDFP_INLINE @RESIDFP_INLINE@
 
+// ChipPlayer change: slow machines run the analog half, from the filter to the resampler, only every few cycles.
+#ifdef RESIDFP_LIGHT
+constexpr int analogStep = 4;
+#else
+constexpr int analogStep = 1;
+#endif
+
 #endif // SIDDEFS_FP_H

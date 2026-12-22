@@ -7,6 +7,11 @@
 namespace player {
 namespace {
 constexpr double firstPart = 15;   // seconds to run before the music starts; the rest follows while it plays
+#ifdef __EMSCRIPTEN__
+constexpr double partEvery = 3;    // a TV runs a C64 hardly faster than the real one, so it takes the music as it comes
+#else
+constexpr double partEvery = 0;
+#endif
 constexpr double margin = 1;       // never closer than this to the end of what has been run
 
 std::pair<double, double> gains(double pan) { // equal loudness all the way
@@ -65,7 +70,16 @@ void Player::open(std::shared_ptr<const Source> next, int number) {
         LoadOptions o;
         o.song = number;
         o.endless = endless;
+        const bool sid = from->data.size() > 4 && !std::memcmp(from->data.data() + 1, "SID", 3);
+        if (partEvery > 0 && sid) {
+            o.every = partEvery;
+            o.partial = [this](std::shared_ptr<Song> s) {
+                std::lock_guard<std::mutex> guard(handover);
+                arrived = std::move(s);
+            };
+        }
         for (double seconds : {firstPart, 0.}) {
+            if (o.partial && seconds > 0) continue;
             auto s = std::make_shared<Song>();
             o.seconds = seconds;
             std::string trouble;
@@ -98,7 +112,7 @@ bool Player::poll() {
     const bool first = !song;
     song = s;
     std::lock_guard<std::mutex> guard(lock);
-    if (now) kept.push_back(now);
+    if (now && now->machine == Machine::Amiga) kept.push_back(now);
     now = s;
     if (first) {
         restart(0);

@@ -27,6 +27,7 @@
 
 #include <algorithm>
 #include <mutex>
+#include <functional>
 #include <thread>
 #include <cmath>
 #include <cstdint>
@@ -248,7 +249,9 @@ FilterModelConfig6581::FilterModelConfig6581() :
         }
     };
 
-#ifdef HAVE_JTHREADS
+#if defined(__EMSCRIPTEN__) && !defined(__EMSCRIPTEN_PTHREADS__) // ChipPlayer change: a web page without threads builds them in turn
+    struct sidThread { explicit sidThread(const std::function<void()>& f) { f(); } void join() {} };
+#elif defined(HAVE_JTHREADS)
     using sidThread = std::jthread;
 #else
     using sidThread = std::thread;

@@ -25,6 +25,7 @@ struct Theme {
 class Platform {
 public:
     virtual ~Platform() = default;
+    virtual bool television() const { return false; }    // seen from the sofa, and worked by a remote control
     virtual void openFiles() = 0;                       // asks for files and gives them to App::open
     enum class Text { Words, Exact, Secret };           // Exact is for addresses, which no keyboard should improve
     virtual void typing(bool on, Rect field, Text) = 0; // shows or hides the keyboard on a screen; pixels
@@ -51,6 +52,9 @@ public:
     void mouseUp();
     void wheel(double x, double y, double notches);
     void key(Key);
+    void remote(Key);                   // arrows and OK move a cursor over whatever can be pressed
+    void fill(const std::string&);      // the whole text of the field, from a keyboard of the system's own
+    std::string text() { const auto* t = fieldText(); return t ? *t : std::string(); }
     void type(const std::string& utf8);
     bool wantsText() const { return focus != Field::None; }
     void open(const std::vector<std::filesystem::path>&);
@@ -81,12 +85,13 @@ private:
     player::Player& player;
     net::Server server;
     std::filesystem::path settingsFile, library;
-    bool touchScreen;
+    bool touchScreen, tv, big;                  // big: for fingers, or from afar
 
     Canvas base, screen;
     Shape shape = Shape::Wide;
     double W = 1320, H = 850, unit = 1, time = 0;
     bool dirty = true, moving = false;
+    bool nudged = false;                        // only the cursor has moved, so the rest can stay
     Page page = Page::Tunes;
     Rect header, scopeBox, statusBox, browser, tabs, voicesArea, chipArea, rollArea, transport;
 
@@ -111,6 +116,11 @@ private:
     bool connected = false, setup = false, removing = false;
     double listScroll = 0;
     Rect listArea;
+    int listRow = -1;                           // the remote's cursor: a row of the list, or else a place on the screen
+    Point cursor{0, 0};
+    Rect cursorArea() const;
+    void move(int dx, int dy);
+    void showRow();
     double rowHeight = 19, listHeight = 0;
     Field focus = Field::None;
     std::string address, search;
