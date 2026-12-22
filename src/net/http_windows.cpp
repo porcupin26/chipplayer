@@ -38,7 +38,7 @@ Response get(const std::string& url, const Headers& headers, size_t limit, const
     parts.dwHostNameLength = parts.dwUrlPathLength = parts.dwExtraInfoLength = DWORD(-1);
     if (!WinHttpCrackUrl(address.c_str(), 0, 0, &parts)) { r.error = "The address is not valid"; return r; }
     const std::wstring host(parts.lpszHostName, parts.dwHostNameLength), path(parts.lpszUrlPath, parts.dwUrlPathLength + parts.dwExtraInfoLength);
-    const Handle session{WinHttpOpen(wide("ChipPlayer/" CHIPPLAYER_VERSION).c_str(), WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0)};
+    const Handle session{WinHttpOpen(wide(CHIPPLAYER_CLIENT).c_str(), WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0)};
     if (!session) { r.error = reason(); return r; }
     WinHttpSetTimeouts(session.h, 15000, 15000, 30000, 30000);
     const Handle connection{WinHttpConnect(session.h, host.c_str(), parts.nPort, 0)};

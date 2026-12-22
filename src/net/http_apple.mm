@@ -35,7 +35,7 @@ Response get(const std::string& url, const Headers& headers, size_t limit, const
         NSURL* address = [NSURL URLWithString:[NSString stringWithUTF8String:url.c_str()]];
         if (!address) { r.error = "The address is not valid"; return r; }
         NSMutableURLRequest* request = [NSMutableURLRequest requestWithURL:address cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:30];
-        [request setValue:@"ChipPlayer/" CHIPPLAYER_VERSION forHTTPHeaderField:@"User-Agent"];
+        [request setValue:@CHIPPLAYER_CLIENT forHTTPHeaderField:@"User-Agent"];
         for (const auto& [name, value] : headers) [request setValue:[NSString stringWithUTF8String:value.c_str()] forHTTPHeaderField:[NSString stringWithUTF8String:name.c_str()]];
         ChipTransfer* transfer = [ChipTransfer new];
         transfer.body = [NSMutableData new];

@@ -53,7 +53,7 @@ Response get(const std::string& url, const Headers& headers, size_t limit, const
     for (const auto& [name, value] : headers) list = curl.append(list, (name + ": " + value).c_str());
     curl.setopt(c, Url, url.c_str());
     curl.setopt(c, HttpHeader, list);
-    curl.setopt(c, UserAgent, "ChipPlayer/" CHIPPLAYER_VERSION);
+    curl.setopt(c, UserAgent, CHIPPLAYER_CLIENT);
     curl.setopt(c, AcceptEncoding, "");
     curl.setopt(c, ProtocolsText, "http,https"); // server.cpp has checked it too, for versions that do not know this option
     curl.setopt(c, FollowLocation, 0L);

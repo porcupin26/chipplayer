@@ -1,5 +1,6 @@
 // The app inside a web page. packaging/tizen/app.js is the page for Samsung's TVs, packaging/web/player.js the one for
 // browsers: they show the pictures, play the sound, and pass on what is pressed.
+#include "net/http.h"
 #include "ui/app.h"
 #include <atomic>
 #include <chrono>
@@ -56,6 +57,7 @@ void sound(int ahead) {
 extern "C" {
 EMSCRIPTEN_KEEPALIVE void* app_start(int width, int height, double scale, double rate, int ahead, int kind) {
     page.kind = kind;
+    net::runsOn(kind == Television ? "Samsung TV" : "Web");
     char* kept = page_kept();
     saved = kept;
     std::free(kept);

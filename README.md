@@ -60,7 +60,7 @@ On the remote, the arrows and OK move and select, Return goes back, and the chan
 
 Some formats keep their samples in a second file, such as `mdat.title` and `smpl.title`. Keep both in one folder. On Android, add both.
 
-**SERVER** lists tunes from a server. The address of `chipplayer.dsys.org` is typed in already: press **CONNECT** to browse and search the whole High Voltage SID Collection and a large collection of Amiga music. It needs no token. The player does not contact it before that. You can enter another address instead, and a token if that server wants one. Any server that follows the [API](docs/server-api.md) will do; there is an [OpenAPI description](docs/openapi.yaml) as well. The token is kept as plain text in the player's settings file.
+**SERVER** lists tunes from a server. The address of `chipplayer.dsys.org` is typed in already: press **CONNECT** to browse and search the whole High Voltage SID Collection and a large collection of Amiga music. It needs no token. The player does not contact it before that. With each request it tells the server its version and the system it runs on. You can enter another address instead, and a token if that server wants one. Any server that follows the [API](docs/server-api.md) will do; there is an [OpenAPI description](docs/openapi.yaml) as well. The token is kept as plain text in the player's settings file.
 
 **INFO** shows what is known about the tune, and the names of its samples, where many musicians left a message.
 
@@ -114,7 +114,7 @@ tizen package -t wgt -s ChipPlayer -o "$PWD/dist" -- "$PWD/dist/tizen"
 
 Add `-DCHIPPLAYER_BUNDLE_TUNES=OFF` to leave out the bundled tunes.
 
-GitHub Actions builds all but the TV app on every push, and publishes a release for every tag such as `v0.3.2`. The version is in `CMakeLists.txt`.
+GitHub Actions builds all but the TV app on every push, and publishes a release for every tag such as `v0.3.3`. The version is in `CMakeLists.txt`.
 
 ### Website
 

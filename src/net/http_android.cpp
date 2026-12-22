@@ -26,7 +26,7 @@ Response get(const std::string& url, const Headers& headers, size_t limit, const
         jsize i = 0;
         for (const auto& [name, value] : headers) { env->SetObjectArrayElement(fields, i++, env->NewStringUTF(name.c_str())); env->SetObjectArrayElement(fields, i++, env->NewStringUTF(value.c_str())); }
         env->SetObjectArrayElement(fields, i++, env->NewStringUTF("User-Agent"));
-        env->SetObjectArrayElement(fields, i++, env->NewStringUTF("ChipPlayer/" CHIPPLAYER_VERSION));
+        env->SetObjectArrayElement(fields, i++, env->NewStringUTF(CHIPPLAYER_CLIENT));
         // Status, redirect, error, body
         auto answer = static_cast<jobjectArray>(env->CallStaticObjectMethod(type, method, env->NewStringUTF(url.c_str()), fields, jint(limit)));
         if (!env->ExceptionCheck() && answer) {

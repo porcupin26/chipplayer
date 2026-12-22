@@ -8,6 +8,19 @@
 #include <vector>
 
 namespace net {
+// What the player calls itself to a server: its version and the system it runs on.
+#ifdef __EMSCRIPTEN__
+void runsOn(const char* system); // the app knows what page it is in
+#elif defined(_WIN32)
+#define CHIPPLAYER_CLIENT "ChipPlayer/" CHIPPLAYER_VERSION " (Windows)"
+#elif defined(__APPLE__)
+#define CHIPPLAYER_CLIENT "ChipPlayer/" CHIPPLAYER_VERSION " (macOS)"
+#elif defined(__ANDROID__)
+#define CHIPPLAYER_CLIENT "ChipPlayer/" CHIPPLAYER_VERSION " (Android)"
+#else
+#define CHIPPLAYER_CLIENT "ChipPlayer/" CHIPPLAYER_VERSION " (Linux)"
+#endif
+
 struct Response {
     int status = 0;                 // 0 when nothing came back; `error` says why
     std::vector<uint8_t> body;
