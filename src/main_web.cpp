@@ -13,6 +13,7 @@ EM_JS(void, page_keep, (const char* settings), { Module.page.keep(UTF8ToString(s
 EM_JS(void, page_playing, (int on, const char* title), { if (Module.page.playing) Module.page.playing(on, UTF8ToString(title)); });
 EM_JS(void, page_open_files, (), { if (Module.page.openFiles) Module.page.openFiles(); });
 EM_JS(void, page_about, (), { if (Module.page.about) Module.page.about(); });
+EM_JS(void, page_report, (), { if (Module.page.report) Module.page.report(); });
 EM_JS(char*, page_kept, (), { var s = Module.page.kept(), n = lengthBytesUTF8(s) + 1, p = _malloc(n); stringToUTF8(s, p, n); return p; });
 
 namespace {
@@ -29,6 +30,7 @@ struct Page final : ui::Platform {
     bool television() const override { return kind == Television; }
     bool hasAbout() const override { return kind != Television; }
     void about() override { page_about(); }
+    void reportAbuse() override { page_report(); }
     void openFiles() override { page_open_files(); }
     void typing(bool on, ui::Rect r, Text text) override { page_typing(on, app && on ? app->text().c_str() : "", text == Text::Secret, r.x, r.y, r.w, r.h); }
     std::string clipboard() override { return {}; }

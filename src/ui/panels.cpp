@@ -129,6 +129,12 @@ void App::drawHeader(Canvas& c) {
         const double x = c64() ? 50 : 68;
         c.text({x, 8, 230, 30}, "CHIPPLAYER", 27, t.cream, Font::Bold);
         c.text({x + 1, 38, 230, 16}, !shown ? "SID AND PAULA" : c64() ? "SOUND INTERFACE DEVICE" : "THE AMIGA'S SOUND CHIP", 11, t.muted, Font::Bold);
+        if (platform.hasAbout()) {
+            const Rect link{226, 36, 90, 20};
+            c.text(link, "REPORT ABUSE", 11, orange, Font::Bold, Align::Right);
+            c.line(link.right() - Canvas::textWidth("REPORT ABUSE", 11, Font::Bold), 53, link.right(), 53, Color(orange, .6f));
+            buttons.push_back({link, [this] { platform.reportAbuse(); }});
+        }
         const Rect box{320, 10, scopeBox.x - 332, 26};
         c.round(box, 3, t.screen);
         c.frame(box, 3, t.border);
@@ -137,7 +143,13 @@ void App::drawHeader(Canvas& c) {
         return;
     }
     if (c64()) rainbow(c, 10, h.h / 2 - 13, 26); else ball(c, 23, h.h / 2, 14);
-    const double w = (shape == Shape::Short ? tabs.x : W) - 56;
+    const double edge = shape == Shape::Short ? tabs.x : W, w = edge - 56 - (platform.hasAbout() ? 58 : 0);
+    if (platform.hasAbout()) {
+        const Rect link{edge - 62, 0, 56, h.h};
+        c.text({link.x, h.h / 2 - 13, link.w, 13}, "REPORT", 10.5, orange, Font::Bold, Align::Center);
+        c.text({link.x, h.h / 2, link.w, 13}, "ABUSE", 10.5, orange, Font::Bold, Align::Center);
+        buttons.push_back({link, [this] { platform.reportAbuse(); }});
+    }
     c.text({44, h.h / 2 - 19, w, 21}, title, 15.5, t.cream, Font::Bold);
     c.text({44, h.h / 2 + 2, w, 16}, more, 11.5, ink);
     const char* const names[] = {"PLAYER", "TUNES"};
