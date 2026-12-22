@@ -70,7 +70,7 @@ jobs:
 
   macos:
     name: macOS universal
-    runs-on: macos-latest
+    runs-on: macos-15-intel # the app is universal; machines with Apple chips are often all taken
     steps:
       - uses: actions/checkout@v7
         with: { submodules: true }
