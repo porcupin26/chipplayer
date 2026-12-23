@@ -185,7 +185,7 @@ void App::drawArcadeChips(Canvas& c, bool live) {
             c.gradient(body, 0x3c3c40, 0x1c1c20, 2);
             c.text(body, ar::nameOf(p.kind), wide ? 13 : 10.5, 0xe0e0e4, Font::Mono, Align::Center);
             char text[40];
-            std::snprintf(text, sizeof text, "%.2f MHz", p.clock / 1e6);
+            if (p.clock < 1e5) std::snprintf(text, sizeof text, "%.0f kHz", p.clock / 1e3); else std::snprintf(text, sizeof text, "%.2f MHz", p.clock / 1e6);
             c.text({chip.x, chip.bottom() + 3, chip.w, 14}, text, 10.5, t.muted, Font::Regular, Align::Center);
         }
         if (wide && shown && n < 4) c.text({a.x + 20 + double(n) * each, a.y + 34, levels.x - a.x - 40 - double(n) * each, 18}, shown->arcade.system, 12.5, t.cream);

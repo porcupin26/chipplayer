@@ -144,7 +144,7 @@ void App::drawHeader(Canvas& c) {
         logo(c, 14, c64() ? 14 : 9, c64() ? 35 : 44);
         const double x = c64() ? 50 : 68;
         c.text({x, 8, 230, 30}, "CHIPPLAYER", 27, t.cream, Font::Bold);
-        c.text({x + 1, 38, 230, 16}, !shown ? "SID, PAULA AND FM" : c64() ? "SOUND INTERFACE DEVICE" : arcade() ? "ARCADES AND CONSOLES" : "THE AMIGA'S SOUND CHIP", 11, t.muted, Font::Bold);
+        c.text({x + 1, 38, 230, 16}, !shown ? "SID, PAULA AND FM" : c64() ? "SOUND INTERFACE DEVICE" : arcade() ? "ARCADES, CONSOLES, COMPUTERS" : "THE AMIGA'S SOUND CHIP", 11, t.muted, Font::Bold);
         if (platform.hasAbout()) {
             const Rect link{226, 36, 90, 20};
             c.text(link, "REPORT ABUSE", 11, orange, Font::Bold, Align::Right);

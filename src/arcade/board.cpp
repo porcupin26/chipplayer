@@ -8,10 +8,10 @@ namespace ar {
 
 class Line {
 public:
-    Line(const Recording& r, const Part& p) : tune(r), part(p) {
+    Line(const Recording& r, const Part& p) : tune(&r), part(&p) {
         chip = Chip::of(p);
         const auto k = p.kind;
-        samples = k == Kind::SegaPcm || k == Kind::Upd7759 || k == Kind::Okim6258 || k == Kind::Okim6295 || k == Kind::K054539 || k == Kind::C140 || k == Kind::C219 || k == Kind::K053260 || k == Kind::Ga20 || k == Kind::Pwm;
+        samples = k == Kind::SegaPcm || k == Kind::Upd7759 || k == Kind::Okim6258 || k == Kind::Okim6295 || k == Kind::K054539 || k == Kind::C140 || k == Kind::C219 || k == Kind::K053260 || k == Kind::Ga20 || k == Kind::Pwm || k == Kind::Dac;
         voices = Reader::of(r, p);
         gain = float(r.gain * p.volume * .5 / 32768);
         if (chip->rate < 100) chip->rate = tickRate;
@@ -28,7 +28,7 @@ public:
         now = 0;
         loud = 0;
         for (auto& s : running) s.of = nullptr;
-        voices = Reader::of(tune, part);
+        voices = Reader::of(*tune, *part);
         told = 0;
         // An FM voice comes to its level soon. A sample that has begun long ago has to end before we listen.
         const double from = std::max(0., tick - (samples ? 2.5 : .6) * tickRate);
@@ -36,14 +36,14 @@ public:
         std::array<Write, 32> last{};
         const auto keyed = [&](const Write& w) {
             if (w.what != Write::Register) return -1;
-            switch (part.kind) {
+            switch (part->kind) {
             case Kind::Ym2151: return w.reg == 8 ? w.value & 7 : -1;
-            case Kind::Ym2612: case Kind::Ym2610: case Kind::Ym2608: case Kind::Ym2203: return w.reg == 0x28 ? w.value & 7 : w.reg == 0x100 && part.kind == Kind::Ym2610 ? 8 : -1;
+            case Kind::Ym2612: case Kind::Ym2610: case Kind::Ym2608: case Kind::Ym2203: return w.reg == 0x28 ? w.value & 7 : w.reg == 0x100 && part->kind == Kind::Ym2610 ? 8 : -1;
             default: return -1;
             }
         };
-        for (; next < part.writes.size() && part.writes[next].time < from; ++next) {
-            const auto& w = part.writes[next];
+        for (; next < part->writes.size() && part->writes[next].time < from; ++next) {
+            const auto& w = part->writes[next];
             if (const int k = keyed(w); k >= 0) { last[size_t(k)] = w; voices->write(w.reg, w.value); } else carry(w, true);
         }
         for (size_t k = 0; k < 8; ++k) if (last[k].value & 0xf8) chip->write(last[k].reg, last[k].value);
@@ -51,6 +51,13 @@ public:
         for (auto& s : running) s.catchUp(now);
         while (now < tick) advance();
         loud = 0;
+    }
+
+    // Goes on in a longer recording that begins like this one
+    void move(const Recording& r, const Part& p) {
+        for (auto& s : running) if (s.of) s.of = &p.streams[size_t(s.of - part->streams.data())];
+        tune = &r;
+        part = &p;
     }
 
     void render(float* left, float* right, int count, double rate) {
@@ -63,8 +70,8 @@ public:
             const float *a = &filter[p * taps], *b = a + taps, *l = &history[0][head], *r = &history[1][head];
             float sl = 0, sr = 0;
             for (size_t t = 0; t < taps; ++t) { const float k = a[t] + (b[t] - a[t]) * mix; sl += k * l[t]; sr += k * r[t]; }
-            left[i] += sl;
-            right[i] += sr;
+            if (part->side <= 0) left[i] += sl;
+            if (part->side >= 0) right[i] += sr;
         }
         loud *= float(std::exp(-count / (.08 * rate)));
     }
@@ -73,7 +80,7 @@ public:
         if (taken == made.size()) {
             made.clear();
             taken = 0;
-            for (; next < part.writes.size() && part.writes[next].time <= now; ++next) carry(part.writes[next], false);
+            for (; next < part->writes.size() && part->writes[next].time <= now; ++next) carry(part->writes[next], false);
             for (auto& s : running) while (s.of && s.at <= now) feed(s);
             clock();
         }
@@ -87,8 +94,8 @@ public:
     double seconds() const { return now / tickRate; }
     const std::array<float, 2> latest() const { return {history[0][head], history[1][head]}; }
 
-    const Recording& tune;
-    const Part& part;
+    const Recording* tune;
+    const Part* part;
     std::unique_ptr<Chip> chip;
     std::unique_ptr<Reader> voices;
     double told = 0;                    // seconds, up to where the voices know the time
@@ -139,9 +146,9 @@ private:
             told = w.time / tickRate;
             voices->write(w.reg, w.value);
             break;
-        case Write::Memory: chip->load(part.memory[w.reg]); voices->load(part.memory[w.reg]); break;
+        case Write::Memory: chip->load(part->memory[w.reg]); voices->load(part->memory[w.reg]); break;
         case Write::Stream: {
-            const auto& s = part.streams[w.reg];
+            const auto& s = part->streams[w.reg];
             auto it = std::find_if(running.begin(), running.end(), [&](const Running& r) { return r.of && r.of->id == s.id; });
             if (it != running.end()) it->of = nullptr;
             if (s.stop || !s.count || s.rate <= 0) break;
@@ -154,13 +161,15 @@ private:
     }
     void feed(Running& r) {
         const auto& s = *r.of;
-        const auto& bank = tune.banks[s.bank];
+        const auto& bank = tune->banks[s.bank];
         const size_t at = s.from + size_t(s.backward ? s.count - 1 - r.done : r.done) * s.step;
         if (at < bank.size()) {
             const auto low = uint8_t(s.reg);
-            if (part.kind == Kind::Pwm) { // 12 bits in two bytes, the low one first
+            if (part->kind == Kind::Dac) {
+                if (at + 1 < bank.size()) chip->write(0, uint16_t(bank[at] | bank[at + 1] << 8));
+            } else if (part->kind == Kind::Pwm) { // 12 bits in two bytes, the low one first
                 if (at + 1 < bank.size()) chip->write(uint16_t(s.reg & 15), uint16_t((bank[at] | bank[at + 1] << 8) & 0xfff));
-            } else if (part.kind == Kind::HuC6280) { // the voice is chosen first, and afterwards the one that was
+            } else if (part->kind == Kind::HuC6280) { // the voice is chosen first, and afterwards the one that was
                 const auto to = uint8_t(s.reg >> 8);
                 if (to != 0xff && to != chosen) { chip->write(0, to); voices->write(0, to); }
                 chip->write(low & 15, bank[at]);
@@ -168,7 +177,7 @@ private:
                 if (to != 0xff && to != chosen) { chip->write(0, chosen); voices->write(0, chosen); }
             }
             else {
-                const uint16_t reg = part.kind == Kind::Ym2612 ? s.reg : low;
+                const uint16_t reg = part->kind == Kind::Ym2612 ? s.reg : low;
                 chip->write(reg, bank[at]);
                 voices->write(reg, bank[at]);
             }
@@ -226,6 +235,13 @@ void Board::open(const Recording* r) {
     passMutes();
     seek(0);
 }
+void Board::extend(const Recording* r, uint32_t tick) {
+    if (!tune || !r || r->parts.size() < lines.size()) { open(r); seek(tick); return; }
+    for (size_t i = 0; i < lines.size(); ++i) lines[i]->move(*r, r->parts[i]);
+    for (size_t i = lines.size(); i < r->parts.size(); ++i) { lines.push_back(std::make_unique<Line>(*r, r->parts[i])); lines.back()->seek(tick); }
+    tune = r;
+    passMutes();
+}
 void Board::seek(uint32_t tick) { for (auto& l : lines) l->seek(tick); }
 void Board::render(float* left, float* right, int samples) { for (auto& l : lines) l->render(left, right, samples, rate); }
 
@@ -255,7 +271,7 @@ Voice Board::voice(int channel) const {
             v.level = std::clamp((20 * std::log10(std::max(1e-4f, l->loud)) + 48) / 48, 0.f, 1.f);
             v.on = v.level > .05f;
         }
-        if (v.shape == Voice::Fm || (v.shape == Voice::Noise && l->part.kind == Kind::Ym2151)) {
+        if (v.shape == Voice::Fm || (v.shape == Voice::Noise && l->part->kind == Kind::Ym2151)) {
             v.level = 0;
             for (int op = 0; op < v.operators; ++op) {
                 auto& o = v.op[size_t(op)];

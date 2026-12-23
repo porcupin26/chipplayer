@@ -184,6 +184,49 @@ int main() {
         const auto again = play(p, .2);
         CHECK(std::abs(pitch(again, 1) - 880) < 12);
     }
+    { // The Atari computers
+        const auto hear = [&](size_t side) {
+            p.seek(.5);
+            play(p, .1);
+            const auto v = play(p, .5);
+            int n = 0;
+            for (size_t i = side + 2; i < v.size(); i += 2) n += v[i - 2] <= 0 && v[i] > 0;
+            return loudness(v) > .01 ? n / .5 : 0;
+        };
+        const auto near = [](double a, double b) { return std::abs(a - b) < b / 50; };
+        for (const auto& data : {tunes::ym(), tunes::lha(tunes::ym())}) {
+            CHECK(load(p, source("test.ym", data)));
+            const auto s = p.current();
+            CHECK(s && s->machine == player::Machine::Arcade && s->title == "Test tone" && s->author == "Somebody" && s->format == "YM2149" && s->rate == 50);
+            CHECK(std::abs(s->length - 2 - player::fadeSeconds) < .01 && s->channels.size() == 3 && s->channels[0].notes.size() == 1 && s->channels[1].notes.empty());
+            CHECK(std::abs(s->channels[0].notes[0].pitch - 69) < .1 && near(hear(0), 440));
+        }
+        for (const auto& data : {tunes::sndh(), tunes::ice(tunes::sndh())}) {
+            CHECK(load(p, source("test.sndh", data)));
+            auto s = p.current();
+            CHECK(s && s->title == "Test tone" && s->author == "Somebody" && s->songs == 2 && s->song == 1 && std::abs(s->length - 2 - player::fadeSeconds) < .01);
+            CHECK(!s->channels[0].notes.empty() && std::abs(s->channels[0].notes[0].pitch - 69) < .1 && near(hear(0), 440));
+            CHECK(load(p, source("test.sndh", data), 2));
+            s = p.current();
+            CHECK(s && s->song == 2 && std::abs(s->length - 3 - player::fadeSeconds) < .01 && near(hear(0), 400));
+            CHECK(!s->channels[0].notes.empty() && std::abs(s->channels[0].notes.back().pitch - 67.35) < .2);
+        }
+        for (bool two : {false, true}) {
+            CHECK(load(p, source("test.sap", tunes::sap(two))));
+            const auto s = p.current();
+            CHECK(s && s->title == "Test tone" && s->author == "Somebody" && s->released == "1987" && s->format == (two ? "Pokey x 2" : "Pokey") && s->ended);
+            CHECK(std::abs(s->length - 2) < .01 && s->channels.size() == (two ? 8 : 4) && !s->channels[0].notes.empty() && std::abs(s->channels[0].notes[0].pitch - 69) < .1);
+            CHECK(near(hear(0), 440) && near(hear(1), two ? 880 : 440));
+        }
+        uint32_t seed = 9;
+        for (const auto& [name, whole] : {std::pair{"a.ym", tunes::ym()}, {"a.ym", tunes::lha(tunes::ym())}, {"a.sndh", tunes::sndh()}, {"a.sndh", tunes::ice(tunes::sndh())}, {"a.sap", tunes::sap()}})
+            for (int i = 0; i < 60; ++i) {
+                auto m = whole;
+                for (int k = 0; k < 4; ++k) { seed = seed * 1664525 + 1013904223; m[(seed >> 8) % m.size()] = uint8_t(seed >> 4); }
+                if (i % 4 == 0) m.resize((seed >> 9) % m.size() + 1);
+                load(p, source(name, m));
+            }
+    }
     CHECK(load(p, source("drums.vgm", tunes::vgmWithSamples())));
     if (const auto s = p.current()) {
         CHECK(s->format == "YM2151, Sega PCM, A system" && s->remark.empty() && s->channels.size() == 9 && s->channels[8].notes.size() == 1);

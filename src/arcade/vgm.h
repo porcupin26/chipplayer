@@ -7,11 +7,12 @@
 
 namespace ar {
 
-constexpr double tickRate = 44100;      // VGM's own unit of time
+constexpr int fineness = 16;
+constexpr double tickRate = 44100 * fineness; // sixteen parts of VGM's own unit of time
 
 enum class Kind : uint8_t { Ym2151, SegaPcm, Upd7759, Okim6258, Okim6295, K054539, C140, C219, K053260, Ga20,
     Ym2612, Sn76489, Nes, HuC6280, GameBoy, Ym2610, Ym2203, Ym2608, Ay8910, Ym3812, Ym3526, Y8950, Ymf262, Ym2413, K051649,
-    QSound, C352, Rf5c68, Rf5c164, Ymz280b, Ymf271, MultiPcm, X1010, Vsu, Saa1099, Es5503, Pokey, Pwm };
+    QSound, C352, Rf5c68, Rf5c164, Ymz280b, Ymf271, MultiPcm, X1010, Vsu, Saa1099, Es5503, Pokey, Pwm, AtariSt, Dac };
 
 struct Write {
     enum What : uint8_t { Register, Memory, Stream };
@@ -29,6 +30,7 @@ struct Part { // one chip
     Kind kind;
     double clock = 0;
     double volume = 1;                  // among the others of its machine
+    int side = 0;                       // -1 on the left, 1 on the right, when a machine has two of a kind
     std::array<uint8_t, 4> how{};       // what the header says about it
     std::vector<Write> writes;          // in the order of time, with the loop played twice and once more for the fade
     std::vector<Memory> memory;
@@ -44,6 +46,9 @@ struct Recording {
     bool loops = false;
     double gain = 1;                    // games differ a lot in how loud they are
     std::vector<std::string> silent;    // chips in the file that are not emulated
+    int songs = 1, song = 1;
+    double rate = 0;                    // calls of the play routine per second, when they are known
+    bool complete = true;               // false: only the beginning has been run
 };
 
 const char* nameOf(Kind);

@@ -134,6 +134,19 @@ if(NOT WIN32)
   target_link_libraries(mame PUBLIC m)
 endif()
 
+# --- The Atari ST --------------------------------------------------------------------------------------
+file(GLOB atari_sources CONFIGURE_DEPENDS third_party/atariaudio/*.cpp third_party/atariaudio/external/Musashi/*.cpp)
+add_library(atari STATIC ${atari_sources})
+target_include_directories(atari SYSTEM PUBLIC third_party)
+target_compile_definitions(atari PRIVATE NDEBUG) # it takes anything that a file does for granted otherwise
+target_compile_options(atari PRIVATE -w)
+add_library(asap STATIC third_party/asap/asap.c)
+target_include_directories(asap SYSTEM PUBLIC third_party)
+target_compile_options(asap PRIVATE -w)
+if(NOT WIN32)
+  target_link_libraries(asap PUBLIC m)
+endif()
+
 # The way to all of these. It asks each chip what it can do, which needs C++20.
 add_library(chips STATIC src/arcade/chips.cpp)
 target_include_directories(chips PUBLIC src)
@@ -164,6 +177,7 @@ add_custom_command(OUTPUT "${font_data}"
 add_library(core STATIC
   src/core/files.cpp src/core/json.cpp
   src/sid/chip.cpp src/sid/tune.cpp src/arcade/vgm.cpp src/arcade/board.cpp src/arcade/voices.cpp src/arcade/hits.cpp
+  src/arcade/atari.cpp src/arcade/sap.cpp
   src/amiga/chip.cpp src/amiga/modulefile.cpp src/amiga/amiga.cpp src/amiga/tracker.cpp src/amiga/hively.cpp src/amiga/slots.cpp
   src/amiga/samplefile.cpp src/amiga/module.cpp "${players}"
   src/player/song.cpp src/player/player.cpp src/player/bundle.cpp "${bundle}"
@@ -173,7 +187,7 @@ target_include_directories(core PUBLIC src)
 target_include_directories(core SYSTEM PRIVATE third_party/stb)
 target_compile_definitions(core PUBLIC CHIPPLAYER_VERSION="${PROJECT_VERSION}")
 target_compile_options(core PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-Wall -Wextra>)
-target_link_libraries(core PUBLIC chips residfp sidplayfp uade xmp mpt hively Threads::Threads)
+target_link_libraries(core PUBLIC chips atari asap residfp sidplayfp uade xmp mpt hively Threads::Threads)
 if(WIN32)
   target_sources(core PRIVATE src/net/http_windows.cpp)
   target_compile_definitions(core PUBLIC UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)

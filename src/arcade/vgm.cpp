@@ -4,7 +4,7 @@
 
 namespace ar {
 namespace {
-constexpr uint32_t longest = uint32_t(3600 * tickRate);
+constexpr uint32_t longest = uint32_t(2400 * tickRate);
 constexpr size_t mostWrites = 20'000'000;
 
 struct Known {
@@ -104,6 +104,8 @@ std::vector<uint8_t> unpacked(const Reader& in, size_t at, size_t end, const std
 
 const char* nameOf(Kind k) {
     if (k == Kind::C219) return "C219";
+    if (k == Kind::AtariSt) return "YM2149";
+    if (k == Kind::Dac) return "Samples";
     for (const auto& c : chips) if (c.kind == int(k)) return c.name;
     return "";
 }
@@ -300,13 +302,13 @@ std::string readVgm(const std::vector<uint8_t>& d, Recording& r) {
         }
         default: break;
         }
-        if (c == 0x61) { time += in.u16(p); p += 2; }
-        else if (c == 0x62) time += 735;
-        else if (c == 0x63) time += 882;
-        else if (c >= 0x70 && c < 0x80) time += (c & 15) + 1;
+        if (c == 0x61) { time += in.u16(p) * fineness; p += 2; }
+        else if (c == 0x62) time += 735 * fineness;
+        else if (c == 0x63) time += 882 * fineness;
+        else if (c >= 0x70 && c < 0x80) time += ((c & 15) + 1) * fineness;
         else if (c >= 0x80 && c < 0x90) {
             if (dac < r.banks[0].size()) put(part(0x2c, 0), 0x2a, r.banks[0][dac++]);
-            time += c & 15;
+            time += (c & 15) * fineness;
         }
         else if (c == 0x67) {
             const uint8_t type = byte(1);

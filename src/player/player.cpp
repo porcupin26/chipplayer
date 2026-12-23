@@ -123,8 +123,7 @@ bool Player::poll() {
     const double was = place;
     now = s;
     if (s->machine == Machine::Arcade) {
-        board.open(&s->arcade);
-        if (!first) board.seek(uint32_t(was * ar::tickRate));
+        if (first) board.open(&s->arcade); else board.extend(&s->arcade, uint32_t(was * ar::tickRate));
     }
     if (first) {
         restart(0);

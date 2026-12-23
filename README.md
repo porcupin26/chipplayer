@@ -16,6 +16,8 @@ A player for the music of the Commodore 64, the Amiga, arcade machines and conso
   - samples: QSound, C352, C140, C219, Sega PCM, MultiPCM, RF5C68 and RF5C164, PWM, OKI M6258 and M6295, uPD7759, YMZ280B, K053260, K054539, X1-010, GA20 and ES5503
 
   Other chips in a file stay silent; **INFO** names them. So do the drums inside the YM2608, whose samples belong to Yamaha, and the sound chip of the Famicom's disk system. QSound plays in ordinary stereo, without the filters that move a sound around the head: their tables belong to Capcom.
+- **Atari ST:** `.sndh` programs, which run on an emulated ST, with their SID voices, sync-buzzer and samples, also on the STE's sound channel; and `.ym` files.
+- **Atari 8-bit:** `.sap` programs for one or two Pokeys, and the files of its trackers (`.rmt`, `.tmc`, `.tm2`, `.cmc`, `.mpt`, `.dlt` and others).
 - **Trackers on the PC:** XM, S3M, IT, MPTM, MED and others.
 
 It shares its engines and its look with the instruments [SidReaper](https://github.com/porcupin26/SidReaper) and [PaulaReaper](https://github.com/porcupin26/PaulaReaper).

@@ -11,6 +11,21 @@ constexpr double unknown = .25 * tickRate; // for a sample that ends by a mark i
 }
 
 std::vector<Hit> hitsOf(const Recording& tune, const Part& p) {
+    if (p.kind == Kind::Dac) { // nobody says where a sample begins, but it can be heard
+        std::vector<Hit> heard;
+        const auto& b = tune.banks[0];
+        const auto step = size_t(p.clock / 50);
+        bool on = false;
+        for (size_t i = 0; i + step <= b.size() / 2; i += step) {
+            int low = 32767, high = -32768;
+            for (size_t k = i; k < i + step; ++k) { const int v = int16_t(b[2 * k] | b[2 * k + 1] << 8); low = std::min(low, v); high = std::max(high, v); }
+            const double at = double(i) / p.clock * tickRate, end = double(i + step) / p.clock * tickRate;
+            if (high - low > 700) { if (on) heard.back().end = end; else heard.push_back({at, end, 60}); }
+            on = high - low > 700;
+        }
+        if (heard.empty()) heard.push_back({0, 1, 60});
+        return heard;
+    }
     if (p.kind < Kind::SegaPcm || p.kind > Kind::Ga20) return {}; // the others have voices to read: see voices.h
     struct Voice { bool on = false; double start = 0, until = 0; float pitch = 60; };
     std::array<Voice, 32> voices{};

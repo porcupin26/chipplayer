@@ -17,6 +17,7 @@ public:
     ~Board();
     void prepare(double sampleRate) { rate = sampleRate; }
     void open(const Recording*);        // null: nothing. The recording has to outlive its use here.
+    void extend(const Recording*, uint32_t tick); // goes on without a break in a longer one with the same beginning
     void seek(uint32_t tick);           // lets the last moments before it pass unheard
     void render(float* left, float* right, int samples); // adds to what is there
     void mute(int channel, bool on);

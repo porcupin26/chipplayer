@@ -187,6 +187,59 @@ private:
     Ay ay;
 };
 
+// The same in an Atari ST. Its tunes move the volume, or start the envelope anew, so fast that this makes the tone.
+class AtariVoices final : public Reader {
+public:
+    explicit AtariVoices(double c) { ay.clock = c; }
+    int count() const override { return 3; }
+    void write(uint16_t reg, uint16_t wide) override {
+        if (reg >= 16) return;
+        ay.r[reg] = uint8_t(wide);
+        if (reg == 13) { restart = clock - restarted; restarted = clock; }
+        if (reg >= 8 && reg < 11) { auto& v = voices[reg - 8u]; ++v.moves; v.top = std::max(v.top, int(wide & 15)); }
+    }
+    void pass(double s) override {
+        clock += s;
+        if ((age += s) < .02) return;
+        for (size_t i = 0; i < 3; ++i) {
+            auto& v = voices[i];
+            const int now = ay.r[8 + i] & 15;
+            v.fast = v.moves > 250 * age;
+            v.before = age < .04 ? v.top : now;
+            v.top = now;
+            v.moves = 0;
+        }
+        age = 0;
+    }
+    Voice voice(int i) const override {
+        const auto& v = voices[size_t(i)];
+        Ay a = ay;
+        auto& volume = a.r[size_t(8 + i)];
+        if (!(volume & 16)) volume = uint8_t(v.fast ? std::max(v.top, v.before) : volume & 15);
+        const bool still = (a.r[7] >> i & 9) == 9 || !(a.r[size_t(2 * i)] | (a.r[size_t(2 * i + 1)] & 15)); // no tone of its own
+        if (!still) return a.voice(i, "PSG");
+        a.r[7] &= uint8_t(~(1 << i));
+        Voice o = a.voice(i, "PSG");
+        if (volume & 16) { // the envelope is the wave
+            const int shape = a.r[13] & 15, period = std::max(1, a.r[11] | a.r[12] << 8);
+            const bool anew = restart > 0 && restart < .02 && clock - restarted < .04;
+            o.on = anew || shape == 8 || shape == 10 || shape == 12 || shape == 14;
+            o.pitch = float(noteOf(anew ? 1 / restart : a.clock / 256 / period / (shape == 10 || shape == 14 ? 2 : 1)));
+        } else {
+            o.shape = Voice::Sample;
+            o.pitch = 60;
+            o.on = o.on && v.fast;
+        }
+        if (!o.on) o.level = 0;
+        return o;
+    }
+private:
+    struct Fast { int moves = 0, top = 0, before = 0; bool fast = false; };
+    Ay ay;
+    std::array<Fast, 3> voices{};
+    double clock = 0, age = 0, restart = 0, restarted = -1;
+};
+
 // The OPL family: voices of two operators, or drums
 class Opl final : public Reader {
 public:
@@ -864,6 +917,7 @@ std::unique_ptr<Reader> Reader::of(const Recording&, const Part& p) {
     switch (p.kind) {
     case Kind::Ym2151: return std::make_unique<Opm>(p.clock);
     case Kind::Ym2612: case Kind::Ym2610: case Kind::Ym2203: case Kind::Ym2608: return std::make_unique<Opn>(p);
+    case Kind::AtariSt: return std::make_unique<AtariVoices>(p.clock);
     case Kind::Ay8910: return std::make_unique<AyAlone>(p);
     case Kind::Ym3812: case Kind::Ym3526: case Kind::Y8950: case Kind::Ymf262: return std::make_unique<Opl>(p);
     case Kind::Ym2413: return std::make_unique<Opll>(p.clock);

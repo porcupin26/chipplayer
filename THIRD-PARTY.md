@@ -12,6 +12,8 @@
 | [HivelyTracker's replayer](https://github.com/pete-gordon/hivelytracker) | git f393ca7, modified | BSD-3-Clause | AHX and HivelyTracker songs |
 | [ymfm](https://github.com/aaronsgiles/ymfm) | git 7c14828, modified subset | BSD-3-Clause | Yamaha's FM chips |
 | Chips from [MAME](https://github.com/mamedev/mame), as in [libvgm](https://github.com/ValleyBell/libvgm) | git faa326b, only the chips, modified | BSD-3-Clause; the NES, the VSU and the PWM GPL-2.0-or-later; each file names its authors | The other chips of arcade machines and consoles |
+| The Atari ST of [AtariAudio](https://github.com/arnaud-carre/AtariAudio), with the 68000 of Musashi | git c05942f, only the machine, modified | MIT | Running SNDH tunes |
+| [ASAP](https://asap.sourceforge.net) | git 466f966, modified | GPL-2.0-or-later | Running SAP tunes and those of Atari trackers |
 | miniz, minimp3, stb_vorbis | as in OpenMPT | MIT, CC0, MIT or public domain | Compressed samples in modules |
 | [stb_truetype](https://github.com/nothings/stb) | 1.28 | MIT or public domain | Text |
 | [DejaVu fonts](https://dejavu-fonts.github.io) | subsets | Bitstream Vera licence | Text |
@@ -21,6 +23,8 @@ libresidfp, libsidplayfp, UADE, OpenMPT, libxmp and Hively are here as [SidReape
 ## The replayers
 
 `third_party/uade/players` holds the Amiga programs that UADE ships. They come from many authors, some from commercial games, and UADE says of them: "Files under players/ directory are licensed with various different licenses and quite a many different copyright holders. See inside the player binaries for more details." They are built into the player. Keep that in mind before you pass it on.
+
+`third_party/asap/asap.c` contains the players of several Atari trackers, by Marcin Lewandowski, Radek Sterba, Marek Konopka, David Spilka and Jerzy Kut, as ASAP ships them.
 
 ## The tunes
 

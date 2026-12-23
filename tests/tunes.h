@@ -130,4 +130,93 @@ inline std::vector<uint8_t> vgmFor(size_t at, uint32_t clock, std::initializer_l
     v.insert(v.end(), {0x61, 0x44, 0xac, 0x66});
     return v;
 }
+
+// Two seconds of A4 on the first voice of a YM2149, as a .ym file
+inline std::vector<uint8_t> ym() {
+    std::vector<uint8_t> v{'Y', 'M', '6', '!', 'L', 'e', 'O', 'n', 'A', 'r', 'D', '!'};
+    const auto put = [&](uint32_t n, int bytes) { while (bytes-- > 0) v.push_back(uint8_t(n >> 8 * bytes)); };
+    put(100, 4); put(1, 4); put(0, 2); put(2000000, 4); put(50, 2); put(0, 4); put(0, 2);
+    for (const char* n : {"Test tone", "Somebody", "A comment"}) { while (*n) v.push_back(uint8_t(*n++)); v.push_back(0); }
+    for (int reg : {0x1c, 1, 0, 0, 0, 0, 0, 0x3e, 15, 0, 0, 0, 0, 255, 0, 0}) v.insert(v.end(), 100, uint8_t(reg)); // all of a register, then the next one
+    return v;
+}
+// Packed the way LHA does it, with a code of 8 bits for each letter
+inline std::vector<uint8_t> lha(const std::vector<uint8_t>& plain) {
+    std::vector<uint8_t> v{22 + 2, 0, '-', 'l', 'h', '5', '-'};
+    const auto little = [&](size_t n, int bytes) { for (; bytes-- > 0; n >>= 8) v.push_back(uint8_t(n)); };
+    uint32_t bits = 0;
+    int have = 0;
+    std::vector<uint8_t> out;
+    const auto put = [&](uint32_t n, int count) { while (count-- > 0) { bits = bits << 1 | (n >> count & 1); if (++have == 8) { out.push_back(uint8_t(bits)); have = 0; } } };
+    put(uint32_t(plain.size()), 16); put(0, 5); put(10, 5); put(256, 9); put(0, 4); put(0, 4);
+    for (uint8_t c : plain) put(c, 8);
+    put(0, 7);
+    little(out.size(), 4); little(plain.size(), 4); little(0, 4); little(0x20, 1); little(0, 1); little(2, 1); // no letter of the name but two
+    v.insert(v.end(), {'a', 'b', 0, 0});
+    v[0] = uint8_t(v.size() - 2);
+    v.insert(v.end(), out.begin(), out.end());
+    v.push_back(0);
+    return v;
+}
+
+// A program for the Atari ST. Song 1 plays A4. Song 2 starts the envelope anew 400 times a second, from a timer.
+inline std::vector<uint8_t> sndh() {
+    constexpr int place = 0x10002;
+    std::vector<uint8_t> v(12, 0);
+    const auto text = [&](const char* t) { for (; *t; ++t) v.push_back(uint8_t(*t)); };
+    text("SNDH"); text("TITLTest tone"); v.push_back(0); text("COMMSomebody"); v.push_back(0); text("##02"); text("TC50"); v.push_back(0);
+    if (v.size() & 1) v.push_back(0);
+    text("TIME"); v.insert(v.end(), {0, 2, 0, 3}); text("HDNS");
+    const auto code = [&](std::initializer_list<int> words) { for (int w : words) { v.push_back(uint8_t(w >> 8)); v.push_back(uint8_t(w)); } };
+    const auto poke = [&](int at, int value) { code({0x13fc, value, 0xff, at}); };
+    const auto sound = [&](int reg, int value) { poke(0x8800, reg); poke(0x8802, value); };
+    const auto entry = [&](size_t at, size_t to) { v[at] = 0x60; v[at + 1] = 0; v[at + 2] = uint8_t((to - at - 2) >> 8); v[at + 3] = uint8_t(to - at - 2); };
+    const size_t nothing = v.size();
+    code({0x4e75});
+    const size_t timer = v.size();
+    sound(13, 8);
+    code({0x4e73});
+    const size_t start = v.size();
+    entry(0, start); entry(4, nothing); entry(8, nothing);
+    code({0x0c00, 2, 0x6700, 0}); // CMPI.B #2,D0; BEQ to the second
+    const size_t branch = v.size() - 2;
+    sound(0, 0x1c); sound(1, 1); sound(7, 0x3e); sound(8, 15);
+    code({0x4e75});
+    const size_t far = v.size() - branch;
+    v[branch] = uint8_t(far >> 8); v[branch + 1] = uint8_t(far);
+    sound(7, 0x3f); sound(8, 16); sound(11, 40); sound(12, 0);
+    code({0x21fc, int(place + timer) >> 16, int(place + timer) & 0xffff, 0x134}); // the vector of timer A
+    poke(0xfa1f, 96); poke(0xfa19, 5); poke(0xfa07, 0x20); poke(0xfa13, 0x20);
+    code({0x4e75});
+    return v;
+}
+// The same, packed with Pack-Ice as one piece
+inline std::vector<uint8_t> ice(std::vector<uint8_t> plain) {
+    if (plain.size() < 300) plain.resize(300);
+    std::vector<uint8_t> v{'I', 'C', 'E', '!'};
+    const auto big = [&](size_t n, int bytes) { while (bytes-- > 0) v.push_back(uint8_t(n >> 8 * bytes)); };
+    big(12 + plain.size() + 5, 4); big(plain.size(), 4);
+    v.insert(v.end(), plain.begin(), plain.end());
+    const uint32_t bits = 0x1ffffu << 15 | uint32_t(plain.size() - 270); // read from the end, the highest first
+    for (int i = 0; i < 4; ++i) v.push_back(uint8_t(bits >> 8 * i));
+    v.push_back(0x80);
+    return v;
+}
+
+// A program for an Atari with 8 bits, which plays A4 on the first voice of its Pokey, and A5 on that of the second
+inline std::vector<uint8_t> sap(bool two = false) {
+    std::vector<uint8_t> v;
+    const auto line = [&](const char* t) { for (; *t; ++t) v.push_back(uint8_t(*t)); v.insert(v.end(), {13, 10}); };
+    line("SAP"); line("AUTHOR \"Somebody\""); line("NAME \"Test tone\""); line("DATE \"1987\""); line("TYPE B");
+    if (two) line("STEREO");
+    line("INIT 2000"); line("PLAYER 2030"); line("TIME 00:02.00");
+    v.insert(v.end(), {0xff, 0xff, 0, 0x20, 0x3f, 0x20});
+    const size_t from = v.size();
+    v.resize(from + 0x40, 0x60);        // RTS
+    size_t at = from;
+    const auto poke = [&](int where, int value) { for (int b : {0xa9, value, 0x8d, where & 255, where >> 8}) v[at++] = uint8_t(b); };
+    poke(0xd20f, 3); poke(0xd208, 0); poke(0xd200, 71); poke(0xd201, 0xaf);
+    if (two) { poke(0xd21f, 3); poke(0xd210, 35); poke(0xd211, 0xaf); }
+    return v;
+}
 }

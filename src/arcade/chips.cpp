@@ -8,6 +8,7 @@
 #include <cmath>
 #include <type_traits>
 #include <vector>
+#include "atariaudio/ym2149_tables.h"
 extern "C" {
 #include "mame-chips/emu/cores/c140.h"
 #include "mame-chips/emu/cores/c352.h"
@@ -183,7 +184,7 @@ private:
 
 class Ay final : public Chip {
 public:
-    explicit Ay(const Part& p) : fine(p.how[0] >= 0x10) {
+    explicit Ay(const Part& p) : fine(p.how[0] >= 0x10), atari(p.kind == Kind::AtariSt), together(atari ? 2 : 4) {
         const double clock = p.how[0] >= 0x10 && p.how[1] & 0x10 ? p.clock / 2 : p.clock;
         rate = clock / 8 / together;
         for (int i = 0; i < 32; ++i) levels[size_t(i)] = i < (fine ? 1 : 2) ? 0 : float(std::pow(10., -(31 - (fine ? i : i | 1)) * 1.5 / 20));
@@ -191,7 +192,10 @@ public:
     void reset() override { r.fill(0); r[7] = 0xff; for (auto& c : count) c = 0; out.fill(1); noise = 1; noiseCount = 0; step = 0; stepCount = 0; }
     void write(uint16_t reg, uint16_t wide) override {
         const auto value = uint8_t(wide);
-        if (reg >= 16) return;
+        if (reg >= 16) { // Atari tunes: a wave begins anew
+            if (reg < 19) { out[reg - 16u] ^= 1; count[reg - 16u] = 0; }
+            return;
+        }
         r[reg] = value;
         if (reg == 13) { step = 0; stepCount = 0; }
     }
@@ -202,18 +206,28 @@ public:
             if (++noiseCount >= 2 * std::max(1, r[6] & 31)) { noiseCount = 0; noise = noise >> 1 | ((noise ^ noise >> 3) & 1) << 16; }
             const int period = std::max(1, r[11] | r[12] << 8);
             if (++stepCount >= period) { stepCount = 0; if (++step >= 96) step -= 32 * 2; }
+            if (atari) { // the three add up in a way of their own, which tunes with samples count on
+                uint32_t all = 0;
+                for (size_t v = 0; v < 3; ++v) {
+                    const bool high = out[v] || r[7] >> v & 1 || !(r[2 * v] | (r[2 * v + 1] & 15)); // the shortest wave of all stays up
+                    if (silent >> v & 1 || !high || !((noise & 1) | (r[7] >> (3 + v) & 1))) continue;
+                    all |= uint32_t(r[8 + v] & 16 ? envelope() : (r[8 + v] & 15) * 2 + 1) << (5 * v);
+                }
+                sum += s_ym2149RecordedMixTable[all];
+                continue;
+            }
             for (size_t v = 0; v < 3; ++v) {
                 if (silent >> v & 1 || !((out[v] | (r[7] >> v & 1)) & ((noise & 1) | (r[7] >> (3 + v) & 1)))) continue;
                 sum += levels[size_t(r[8 + v] & 16 ? envelope() : (r[8 + v] & 15) * 2 + ((r[8 + v] & 15) != 0))];
             }
         }
-        left = right = int32_t(sum / together * 9000);
+        left = right = int32_t(sum / float(together) * (atari ? 1 : 9000));
     }
     void mute(uint32_t voices) override { silent = voices; }
 
 private:
-    static constexpr int together = 4;  // of the chip's steps make one sample
-    bool fine;
+    bool fine, atari;
+    int together;                       // of the chip's steps make one sample
     std::array<uint8_t, 16> r{};
     std::array<int, 3> count{};
     std::array<int, 3> out{};
@@ -230,6 +244,20 @@ private:
         const bool up = attack != (alternate && round % 2);
         return up ? at : 31 - at;
     }
+};
+
+// --- the sound of an Atari STE, as numbers ------------------------------------------------------------
+
+class Dac final : public Chip {
+public:
+    explicit Dac(const Part& p) { rate = p.clock; }
+    void reset() override { now = 0; }
+    void write(uint16_t, uint16_t value) override { now = int16_t(value); }
+    void sample(int32_t& left, int32_t& right) override { left = right = silent ? 0 : now; }
+    void mute(uint32_t voices) override { silent = voices & 1; }
+private:
+    int now = 0;
+    bool silent = false;
 };
 
 // --- the NES -------------------------------------------------------------------------------------------------
@@ -454,7 +482,8 @@ std::unique_ptr<Chip> Chip::of(const Part& p) {
     case Kind::Y8950: return std::make_unique<Yamaha<ymfm::y8950>>(p);
     case Kind::Ymf262: return std::make_unique<Yamaha<ymfm::ymf262>>(p);
     case Kind::Ym2413: if (p.how[0]) return std::make_unique<Yamaha<ymfm::ds1001>>(p); return std::make_unique<Yamaha<ymfm::ym2413>>(p);
-    case Kind::Ay8910: return std::make_unique<Ay>(p);
+    case Kind::Dac: return std::make_unique<Dac>(p);
+    case Kind::AtariSt: case Kind::Ay8910: return std::make_unique<Ay>(p);
     case Kind::Nes: return std::make_unique<Nes>(p);
     case Kind::QSound: return std::make_unique<Capcom>(p);
     default: return std::make_unique<Mame>(p);

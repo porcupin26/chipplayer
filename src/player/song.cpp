@@ -1,5 +1,6 @@
 #include "player/song.h"
 #include "amiga/tracker.h"
+#include "arcade/atari.h"
 #include "arcade/hits.h"
 #include "core/files.h"
 #include <algorithm>
@@ -214,10 +215,13 @@ std::string loadSong(const Source& from, const LoadOptions& o, Song& s, core::Pr
 
     std::vector<uint8_t> plain;
     const bool packed = from.data.size() > 2 && from.data[0] == 0x1f && from.data[1] == 0x8b && pr::unpack(from.data, plain); // .vgz
-    if (const auto& vgm = packed ? plain : from.data; ar::isVgm(vgm)) {
+    if (const auto& vgm = packed ? plain : from.data; ar::isVgm(vgm) || ar::isAtari(vgm) || ar::isSap(vgm, from.name)) {
         s.machine = Machine::Arcade;
         auto& t = s.arcade;
-        if (const auto error = ar::readVgm(vgm, t); !error.empty()) return error;
+        const bool atari = !ar::isVgm(vgm);
+        const auto run = [&](int song) { return wanted(song) - fadeSeconds; };
+        const ar::AtariOptions how{o.song, o.seconds, run, known};
+        if (const auto error = ar::isSap(vgm, from.name) ? ar::readSap(vgm, from.name, how, t, progress) : atari ? ar::readAtari(vgm, how, t, progress) : ar::readVgm(vgm, t); !error.empty()) return error;
         s.title = !from.title.empty() ? from.title : core::cleanUtf8(t.title.empty() ? core::plainName(from.name).first : t.title);
         s.author = !from.author.empty() ? from.author : core::cleanUtf8(t.author);
         s.released = core::cleanUtf8(t.game + (t.date.empty() || t.game.empty() ? "" : ", ") + t.date);
@@ -231,12 +235,14 @@ std::string loadSong(const Source& from, const LoadOptions& o, Song& s, core::Pr
             s.remark = "stays silent: ";
             for (size_t i = 0; i < t.silent.size(); ++i) s.remark += (i ? ", " : "") + t.silent[i];
         }
-        t.gain = ar::evenGain(t);
+        if (!atari) t.gain = ar::evenGain(t); // the others are all of one machine, and have to stay the same when the rest arrives
+        s.songs = t.songs; s.song = t.song;
         s.recorded = t.end / ar::tickRate;
         s.ended = !t.loops;
-        s.complete = true;
+        s.complete = t.complete;
         s.length = t.length / ar::tickRate + (t.loops ? fadeSeconds : 0);
         arcadeNotes(s);
+        if (t.rate > 0) s.rate = t.rate;
         return {};
     }
 
