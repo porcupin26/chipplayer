@@ -100,4 +100,23 @@ inline std::vector<uint8_t> vgm() {
     v.insert(v.end(), text.begin(), text.end());
     return v;
 }
+
+// The same machine with a Sega PCM beside it, which plays a square wave of 488 Hz for half a second, left only.
+inline std::vector<uint8_t> vgmWithSamples() {
+    auto v = vgm();
+    const auto put = [&](size_t at, uint32_t n) { for (int i = 0; i < 4; ++i) v[at + size_t(i)] = uint8_t(n >> 8 * i); };
+    put(0x38, 4000000); v[0x3c] = 12; v[0x3e] = 0x70;
+    std::vector<uint8_t> more{0x67, 0x66, 0x80};
+    const auto word = [&](uint32_t n) { for (int i = 0; i < 4; ++i) more.push_back(uint8_t(n >> 8 * i)); };
+    word(8 + 0x4000); word(0x4000); word(0);
+    for (int i = 0; i < 0x4000; ++i) more.push_back(i & 32 ? 0xc0 : 0x40);
+    const auto write = [&](int reg, int value) { more.insert(more.end(), {0xc0, uint8_t(reg), 0, uint8_t(value)}); };
+    for (int voice = 0; voice < 16; ++voice) write(0x86 + 8 * voice, 1);
+    write(0x86, 2); write(2, 0x7f); write(3, 0); write(7, 0xff); write(0x84, 0); write(0x85, 0); write(6, 0x3c);
+    v.insert(v.begin() + 0x40, more.begin(), more.end());
+    const auto grown = uint32_t(more.size());
+    const auto get = [&](size_t at) { return uint32_t(v[at]) | uint32_t(v[at + 1]) << 8 | uint32_t(v[at + 2]) << 16; };
+    put(0x1c, get(0x1c) + grown); put(0x14, get(0x14) + grown);
+    return v;
+}
 }

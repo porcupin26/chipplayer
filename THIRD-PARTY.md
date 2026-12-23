@@ -11,6 +11,7 @@
 | [libxmp](https://github.com/libxmp/libxmp) | 4.7.4 (git 5c63c2f), modified | MIT | Tracker modules that OpenMPT does not read, and packed files |
 | [HivelyTracker's replayer](https://github.com/pete-gordon/hivelytracker) | git f393ca7, modified | BSD-3-Clause | AHX and HivelyTracker songs |
 | [ymfm](https://github.com/aaronsgiles/ymfm) | git 7c14828, unmodified subset | BSD-3-Clause | The YM2151 of arcade machines |
+| Chips from [MAME](https://github.com/mamedev/mame), as in [libvgm](https://github.com/ValleyBell/libvgm) | git faa326b, only the chips, modified | BSD-3-Clause, each file names its authors | The chips of arcade machines that play samples |
 | miniz, minimp3, stb_vorbis | as in OpenMPT | MIT, CC0, MIT or public domain | Compressed samples in modules |
 | [stb_truetype](https://github.com/nothings/stb) | 1.28 | MIT or public domain | Text |
 | [DejaVu fonts](https://dejavu-fonts.github.io) | subsets | Bitstream Vera licence | Text |

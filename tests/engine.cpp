@@ -184,9 +184,29 @@ int main() {
         const auto again = play(p, .2);
         CHECK(std::abs(pitch(again, 1) - 880) < 12);
     }
+    CHECK(load(p, source("drums.vgm", tunes::vgmWithSamples())));
+    if (const auto s = p.current()) {
+        CHECK(s->format == "YM2151, Sega PCM, A system" && s->remark.empty() && s->channels.size() == 9 && s->channels[8].notes.size() == 1);
+        if (!s->channels[8].notes.empty()) CHECK(s->channels[8].notes[0].start == 0 && std::abs(s->channels[8].notes[0].end - .5) < .05);
+        for (int c = 0; c < 8; ++c) p.mute(c, true);
+        p.seek(.05);
+        play(p, .05);
+        const auto v = play(p, .3);
+        int crossings = 0;
+        double right = 0;
+        for (size_t i = 2; i < v.size(); i += 2) { crossings += v[i - 2] <= 0 && v[i] > 0; right = std::max(right, double(std::abs(v[i + 1]))); }
+        CHECK(std::abs(crossings / .3 - 4e6 / 128 * 255 / 256 / 64) < 10 && loudness(v) > .01 && right < 1e-4);
+        player::View now;
+        p.view(now);
+        CHECK(now.chips[0] > .3f);
+        p.mute(8, true);
+        play(p, .02);
+        CHECK(loudness(play(p, .1)) < 1e-4);
+        for (int c = 0; c < 9; ++c) p.mute(c, false);
+    }
     {
-        const auto whole = tunes::vgm();
-        for (size_t cut = 3; cut < whole.size(); cut += 7) { auto m = whole; m.resize(cut); load(p, source("cut.vgm", m)); }
+        for (const auto& whole : {tunes::vgm(), tunes::vgmWithSamples()}) {
+        for (size_t cut = 3; cut < whole.size(); cut += 7 + whole.size() / 90) { auto m = whole; m.resize(cut); load(p, source("cut.vgm", m)); }
         uint32_t seed = 5;
         for (int i = 0; i < 300; ++i) { // any byte may be wrong
             auto m = whole;
@@ -195,7 +215,8 @@ int main() {
         }
         auto other = whole;
         for (int i = 0; i < 4; ++i) { other[size_t(0x0c + i)] = other[size_t(0x30 + i)]; other[size_t(0x30 + i)] = 0; }
-        CHECK(!load(p, source("psg.vgm", other)));
+        if (whole.size() < 5000) CHECK(!load(p, source("psg.vgm", other)));
+        }
     }
 
     // Things that are not tunes

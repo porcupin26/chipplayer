@@ -302,9 +302,9 @@ static void c219_fetch_sample(c219_state *chip, UINT32 vid)
 		UINT32 addr = find_sample(chip, v->pos, vid);
 		
 		if (vreg->mode & C219_MODE_MULAW)
-			v->sample = chip->mulaw_table[chip->pRom[addr]];
+			v->sample = chip->mulaw_table[addr < chip->pRomSize ? chip->pRom[addr] : 0]; // ChipPlayer change: a broken file may point beyond the memory
 		else
-			v->sample = (INT8)chip->pRom[addr] << 8;
+			v->sample = (INT8)(addr < chip->pRomSize ? chip->pRom[addr] : 0) * 256; // ChipPlayer change: a broken file may point beyond the memory
 		
 		v->pos ++;
 		if (v->pos == v->sample_end)

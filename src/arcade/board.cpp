@@ -91,12 +91,13 @@ public:
         const DEV_DECL* all[] = {nullptr, &sndDev_SegaPCM, &sndDev_uPD7759, &sndDev_MSM6258, &sndDev_MSM6295, &sndDev_K054539, &sndDev_C140, &sndDev_C219, &sndDev_K053260, &sndDev_GA20};
         def = all[size_t(kind)]->cores[0];
         DEV_GEN_CFG plain{0, DEVRI_SRMODE_NATIVE, p.how[0], uint32_t(std::lround(p.clock)), 44100};
-        SEGAPCM_CFG sega{plain, p.how[0], p.how[1]};
+        SEGAPCM_CFG sega{plain, std::min<uint8_t>(p.how[0], 16), p.how[1]};
         MSM6258_CFG oki{plain, uint8_t(p.how[0] & 3), uint8_t(p.how[0] & 4 ? 4 : 3), uint8_t(p.how[0] & 8 ? 12 : 10)};
         const DEV_GEN_CFG* how = kind == Kind::SegaPcm ? &sega._genCfg : kind == Kind::Okim6258 ? &oki._genCfg : &plain;
         DEV_INFO info{};
         if (def->Start(how, &info)) return;
         chip = info.dataPtr->chipInf;
+        loaded = kind == Kind::Upd7759 && p.how[0]; // Sega feeds it byte by byte, so it has no memory
         rate = info.sampleRate;
         for (const auto* f = def->rwFuncs; f && f->funcPtr; ++f) {
             if (f->funcType == (RWF_REGISTER | RWF_WRITE) && f->rwType == DEVRW_A8D8) write8 = reinterpret_cast<DEVFUNC_WRITE_A8D8>(f->funcPtr);
@@ -104,18 +105,21 @@ public:
             if (f->funcType == (RWF_MEMORY | RWF_WRITE) && f->rwType == DEVRW_MEMSIZE) resize = reinterpret_cast<DEVFUNC_WRITE_MEMSIZE>(f->funcPtr);
             if (f->funcType == (RWF_MEMORY | RWF_WRITE) && f->rwType == DEVRW_BLOCK) fill = reinterpret_cast<DEVFUNC_WRITE_BLOCK>(f->funcPtr);
         }
+        // The chips keep pointers into their memory, so it gets its size once and for all, enough for every block of the file.
+        for (const auto& m : p.memory) size = std::max(size, m.size);
+        if (size && resize) { uint32_t whole = 1u << 12; while (whole < size) whole <<= 1; size = whole; resize(chip, size); }
         if (def->SetSRateChgCB) def->SetSRateChgCB(chip, [](void* me, uint32_t hz) { if (hz) static_cast<Mame*>(me)->rate = hz; }, this);
     }
     ~Mame() override { if (chip) def->Stop(chip); }
     void reset() override { if (chip) def->Reset(chip); }
     void write(uint16_t reg, uint8_t value) override {
-        if (!chip) return;
+        static constexpr uint16_t registers[] = {0, 0x800, 4, 0x10, 0x10, 0x230, 0x200, 0x200, 0x30, 0x20}; // by kind
+        if (!chip || reg >= registers[size_t(kind)]) return;
         if (write16) write16(chip, reg, value); else if (write8) write8(chip, uint8_t(reg), value);
     }
     void load(const Memory& m) override {
-        if (!chip || !resize || !fill || !m.size) return;
-        resize(chip, m.size);
-        if (m.start < m.size && !m.data.empty()) fill(chip, m.start, uint32_t(std::min<size_t>(m.data.size(), m.size - m.start)), m.data.data());
+        if (!chip || !resize || !fill || !size) return;
+        if (m.start < size && !m.data.empty()) fill(chip, m.start, uint32_t(std::min<size_t>(m.data.size(), size - m.start)), m.data.data());
         loaded = true;
     }
     void sample(int32_t& left, int32_t& right) override {
@@ -132,6 +136,7 @@ private:
     const DEV_DEF* def = nullptr;
     void* chip = nullptr;
     bool loaded = false;
+    uint32_t size = 0;
     DEVFUNC_WRITE_A8D8 write8 = nullptr;
     DEVFUNC_WRITE_A16D8 write16 = nullptr;
     DEVFUNC_WRITE_MEMSIZE resize = nullptr;

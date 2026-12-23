@@ -176,7 +176,7 @@ static void SEGAPCM_update(void *chip, UINT32 samples, DEV_SMPL **outputs)
 				}
 
 				/* fetch the sample */
-				v = spcm->rom[offset | (addr >> 8)] - 0x80;
+				v = (offset | (addr >> 8)) < spcm->ROMSize ? spcm->rom[offset | (addr >> 8)] - 0x80 : 0; // ChipPlayer change: a broken file may point beyond the memory
 #ifdef _DEBUG
 				if ((spcm->romusage[(offset | addr >> 8)] & 0x03) == 0x02 && (regs[2] || regs[3]))
 					printf("Access to empty ROM section! (0x%06X)\n", offset | ((addr >> 8)));

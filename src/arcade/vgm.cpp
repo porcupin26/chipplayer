@@ -184,8 +184,9 @@ std::string readVgm(const std::vector<uint8_t>& d, Recording& r) {
         case 0x90: {
             auto& s = sources[byte(0)];
             s = {};
-            // The type counts through the header; of those that take streams we have this one
+            // The type counts through the header; of those that take streams we have these two
             if ((byte(1) & 0x7f) == 0x17) s.part = part(0x90, byte(1) >> 7);
+            if ((byte(1) & 0x7f) == 0x16) s.part = part(0x8c, byte(1) >> 7);
             s.reg = byte(3);
             break;
         }

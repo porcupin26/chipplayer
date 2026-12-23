@@ -10,7 +10,7 @@ A player for the music of the Commodore 64, the Amiga and arcade machines, for L
 
 - **C64:** `.sid` tunes, also for two and three SIDs. An emulated C64 runs the tune, and reSIDfp makes the sound.
 - **Amiga:** ProTracker, TFMX, Future Composer, SoundMon, JamCracker, AHX, David Whittaker, Jochen Hippel and many more. The original replayers run on an emulated Amiga.
-- **Arcade:** `.vgm` and `.vgz` files for the Yamaha YM2151, the FM chip of *Shinobi*, *OutRun* and many others, and of the Sharp X68000. Other chips in a file stay silent so far; **INFO** names them.
+- **Arcade:** `.vgm` and `.vgz` files for the Yamaha YM2151, the FM chip of *Shinobi*, *OutRun* and many others, and for the chips that play drums, speech and instruments beside it or alone: Sega PCM, OKI M6258 (also of the Sharp X68000) and M6295, NEC uPD7759, Namco C140 and C219, Konami K053260 and K054539, and Irem GA20. Other chips in a file stay silent so far; **INFO** names them.
 - **Trackers on the PC:** XM, S3M, IT, MPTM, MED and others.
 
 It shares its engines and its look with the instruments [SidReaper](https://github.com/porcupin26/SidReaper) and [PaulaReaper](https://github.com/porcupin26/PaulaReaper).
@@ -121,7 +121,7 @@ tizen package -t wgt -s ChipPlayer -o "$PWD/dist" -- "$PWD/dist/tizen"
 
 Add `-DCHIPPLAYER_BUNDLE_TUNES=OFF` to leave out the bundled tunes.
 
-GitHub Actions builds all but the TV app on every push, and publishes a release for every tag such as `v0.5.1`. The version is in `CMakeLists.txt`.
+GitHub Actions builds all but the TV app on every push, and publishes a release for every tag such as `v0.6.0`. The version is in `CMakeLists.txt`.
 
 ### Website
 

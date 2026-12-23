@@ -131,9 +131,15 @@ std::vector<Hit> hitsOf(const Recording& tune, const Part& p) {
             if (w.value & 2) begins[size_t(v)] = true; else stop(v, at);
             break;
         }
-        case Kind::Upd7759:
-            if (w.reg == 1 && !w.value && before) { start(0, at, 6000, unknown / tickRate); voices[0].pitch = float(40 + r(2) % 40); }
+        case Kind::Upd7759: {
+            auto& o = voices[0];
+            if (p.how[0]) { // fed byte by byte: it speaks as long as they come
+                if (w.reg != 2) break;
+                if (!o.on || o.until < at) { start(0, at, 6000, .06); o.pitch = 60; }
+                o.until = at + .06 * tickRate;
+            } else if (w.reg == 1 && w.value && !before) { start(0, at, 6000, unknown / tickRate); o.pitch = float(40 + r(2) % 40); }
             break;
+        }
         }
     }
     settle();

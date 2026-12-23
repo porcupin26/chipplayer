@@ -171,6 +171,7 @@ struct _ga20_state
 // Looking one sample ahead is required for interpolation. (which the actual chip probably doesn't do)
 INLINE void irem_ga20_cache_samples(ga20_state *chip, struct IremGA20_channel_def* ch)
 {
+	if (! chip->rom || ch->pos >= chip->rom_size - 1) { ch->play = 0; return; } // ChipPlayer change: a broken file may point beyond the memory
 	if (! chip->rom[ch->pos])	// check for sample end marker
 		ch->play = 0;
 	else
