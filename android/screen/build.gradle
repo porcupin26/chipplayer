@@ -1,0 +1,28 @@
+plugins { id 'com.android.application' }
+
+// ChipPlayer Screen: a place for ChipPlayer's picture on the display of a parked car. It has no code of the player itself.
+def number = (file('../../CMakeLists.txt').text =~ /project\(ChipPlayer VERSION (\d+)\.(\d+)\.(\d+)/)[0]
+def key = System.getenv('CHIPPLAYER_KEYSTORE')
+
+android {
+    namespace = 'io.github.porcupin26.chipplayer.screen'
+    compileSdk 36
+    defaultConfig {
+        applicationId = 'io.github.porcupin26.chipplayer.screen'
+        minSdk 35 // Android Auto shows no apps while parked before that
+        targetSdk 36
+        versionCode number[1].toInteger() * 10000 + number[2].toInteger() * 100 + number[3].toInteger()
+        versionName "${number[1]}.${number[2]}.${number[3]}"
+    }
+    sourceSets.main.res.srcDirs = ['../app/src/main/res'] // the same icon and colours
+    signingConfigs {
+        if (key) release {
+            storeFile file(key)
+            storePassword System.getenv('CHIPPLAYER_KEYSTORE_PASSWORD')
+            keyAlias System.getenv('CHIPPLAYER_KEY_ALIAS') ?: 'chipplayer'
+            keyPassword System.getenv('CHIPPLAYER_KEYSTORE_PASSWORD')
+        }
+    }
+    buildTypes { release { minifyEnabled false; signingConfig key ? signingConfigs.release : signingConfigs.debug } }
+    lint { checkReleaseBuilds false }
+}

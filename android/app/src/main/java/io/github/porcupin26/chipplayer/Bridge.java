@@ -31,6 +31,11 @@ final class Bridge {
     private static native byte[] children(byte[] id);
     private static native byte[] command(byte[] what, byte[] text, double number);
     static native int[] cover(int size);
+    /** Another place for the picture, or null to have it back in the window. */
+    static native void screen(android.view.Surface to, int width, int height, float density);
+    static native void touch(int what, float x, float y); // 0 down, 1 up, 2 moved
+    static native void typed(byte[] text);
+    static native boolean key(int code);                  // false when there is nowhere to go back to
 
     static void open(Context any) {
         if (context != null) return;
@@ -41,6 +46,7 @@ final class Bridge {
     private static byte[] bytes(String s) { return s.getBytes(StandardCharsets.UTF_8); }
     private static String text(byte[] b) { return new String(b, StandardCharsets.UTF_8); }
 
+    static void typed(String text) { typed(bytes(text)); }
     static String now() { return text(state()); }
     /** Not on the main thread: it may ask a server. */
     static String list(String id) { return text(children(bytes(id))); }
@@ -55,6 +61,7 @@ final class Bridge {
     }
 
     static void sound(boolean on) { Sound.set(on); }
+    static void typing(boolean on) { ScreenService.typing(on); }
 
     /** Takes what the player makes to the loudspeaker. */
     private static final class Sound extends Thread {

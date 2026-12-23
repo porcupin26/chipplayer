@@ -15,6 +15,8 @@ struct Engine {
 
     std::recursive_mutex lock;                  // for app and player
     void attach(ui::Platform* window);
+    void lend(ui::Platform* screen);            // to a car's display, or null: back to the window
+    bool lent() const { return away; }
     bool tick();                                // true when there is something new to see
     void wake();                                // something was asked for from outside
     std::string state();                        // JSON, for the service
@@ -33,6 +35,8 @@ private:
     std::condition_variable more;
     bool asked = false;
     double lastTick = 0, anchor = 0;
+    ui::Platform* window = nullptr;
+    bool away = false;
     bool sounding = false;
     std::string told;                           // what the service knows
 

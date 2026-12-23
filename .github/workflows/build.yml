@@ -120,6 +120,7 @@ jobs:
           v=$(sed -n 's/^project(ChipPlayer VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)
           mkdir -p dist
           cp android/app/build/outputs/apk/release/app-release.apk "dist/ChipPlayer-$v-android.apk"
+          cp android/screen/build/outputs/apk/release/screen-release.apk "dist/ChipPlayer-Screen-$v-android.apk"
       - uses: actions/upload-artifact@v7
         with: { name: android, path: dist/*, if-no-files-found: error }
 

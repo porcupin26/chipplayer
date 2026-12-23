@@ -42,6 +42,7 @@ jbyteArray bytesOf(JNIEnv* env, const std::string& s) {
 }
 
 namespace net { // for http_android.cpp
+void tellJava(const char* name, bool on) { tell(name, "(Z)V", on); } // for screen_android.cpp
 JNIEnv* javaHere() { thread_local Attached here; return here.env; }
 jclass javaBridge() { return bridge; }
 }
@@ -59,9 +60,16 @@ void Engine::start(const std::string& home) {
     });
 }
 void Engine::allowWindows() { SDL_SetHint(SDL_HINT_ANDROID_ALLOW_RECREATE_ACTIVITY, "1"); }
-void Engine::attach(ui::Platform* window) {
+void Engine::attach(ui::Platform* w) {
     std::lock_guard<std::recursive_mutex> guard(lock);
-    platform.to = window;
+    window = w;
+    if (!away) platform.to = w;
+}
+void Engine::lend(ui::Platform* screen) {
+    std::lock_guard<std::recursive_mutex> guard(lock);
+    if (away != (screen != nullptr)) app.stopTyping(); // whoever was typing no longer is
+    away = screen != nullptr;
+    platform.to = away ? screen : window;
 }
 void Engine::wake() {
     { std::lock_guard<std::mutex> guard(sleep); asked = true; }

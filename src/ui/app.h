@@ -95,6 +95,7 @@ public:
     void skip(int by) { step(by); }
     void seek(double seconds) { player.seek(seconds); touchUp(); }
     void otherSong(int by) { changeSong(by); }
+    void stopTyping() { setFocus(Field::None); }
     void setRepeat(bool on) { repeat = on; touchUp(); }
     Canvas cover(int size);             // a picture of the machine that plays
     const std::filesystem::path& ownTunes() const { return library; }

@@ -177,6 +177,9 @@ int main(int argc, char** argv) {
         ui::Rect usable;                         // without notches and system bars
         std::vector<std::string> dropped;
         bool visible = true, moved = true;
+#ifdef __ANDROID__
+        bool away = false;                       // the player is on a car's screen
+#endif
         double nextFrame = 0, repaint = 0;       // the first pictures after a return may get lost, so there are more for a second
         const auto density = [&] { return double(std::max(.1f, SDL_GetWindowPixelDensity(platform.window))); };
         const auto seconds = [] { return double(SDL_GetTicksNS()) / 1e9; };
@@ -201,6 +204,13 @@ int main(int argc, char** argv) {
             mine.lock();
 #endif
             for (; have; have = SDL_PollEvent(&e)) {
+#ifdef __ANDROID__
+                if (engine.lent() && (e.type == SDL_EVENT_MOUSE_BUTTON_DOWN || e.type == SDL_EVENT_MOUSE_BUTTON_UP || e.type == SDL_EVENT_MOUSE_MOTION || e.type == SDL_EVENT_MOUSE_WHEEL ||
+                                      e.type == SDL_EVENT_TEXT_INPUT || (e.type == SDL_EVENT_KEY_DOWN && e.key.key == SDLK_AC_BACK))) {
+                    if (e.type == SDL_EVENT_KEY_DOWN) SDL_MinimizeWindow(platform.window);
+                    continue; // the player is on another screen
+                }
+#endif
                 const auto at = [&](float x, float y) { return ui::Point{x * density() - usable.x, y * density() - usable.y}; };
                 switch (e.type) {
                 case SDL_EVENT_QUIT: going = false; break;
@@ -262,6 +272,23 @@ int main(int argc, char** argv) {
 #ifdef __ANDROID__
             const double now = seconds();
             const bool news = engine.tick() || now < repaint;
+            if (engine.lent()) {
+                if (!away || moved) {            // say so, once
+                    SDL_SetRenderDrawColor(renderer, 0x14, 0x12, 0x10, 255);
+                    SDL_RenderClear(renderer);
+                    const float scale = std::max(1.f, SDL_GetWindowDisplayScale(platform.window)) * 1.6f;
+                    SDL_SetRenderScale(renderer, scale, scale);
+                    SDL_SetRenderDrawColor(renderer, 0xee, 0xe4, 0xcc, 255);
+                    SDL_RenderDebugText(renderer, 12, 60, "ChipPlayer is on the");
+                    SDL_RenderDebugText(renderer, 12, 74, "car's screen.");
+                    SDL_SetRenderScale(renderer, 1, 1);
+                    SDL_RenderPresent(renderer);
+                }
+                away = true;
+                moved = false;
+                continue;
+            }
+            if (away) { away = false; moved = true; repaint = now + 1; }
 #else
             const double now = seconds();
             const bool news = app.tick(now) || now < repaint;

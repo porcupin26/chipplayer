@@ -245,8 +245,7 @@ public class PlaybackService extends MediaBrowserServiceCompat {
         }
 
         if (playing) {
-            loud();
-            if (!inFront) startFront();
+            if (inFront || !startFront()) loud(); // since Android 15 only those in front get to be heard, so that comes first
             if (!asked) ChipPlayerActivity.askForNotifications();
             asked = true;
         } else if (was) quiet();
@@ -279,11 +278,13 @@ public class PlaybackService extends MediaBrowserServiceCompat {
     }
 
     /** A service that only a car is bound to has to be started as well, or it would end with the connection. */
-    private void startFront() {
+    private boolean startFront() {
         try {
             ContextCompat.startForegroundService(this, new Intent(this, PlaybackService.class));
+            return true;
         } catch (RuntimeException e) {
             android.util.Log.w("ChipPlayer", "Playing in the background", e);
+            return false;
         }
     }
 

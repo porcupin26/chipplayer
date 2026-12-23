@@ -83,6 +83,8 @@ The Android app works with **Android Auto**, and in cars with Android built in. 
 
 Android Auto hides apps that do not come from Google Play until you allow them, once: in Android Auto's settings on the phone, tap **Version** at the bottom, then its number ten times, to become a developer. Then open the menu at the top right, **Developer settings**, and turn on **Unknown sources**. After that ChipPlayer is under **Customize launcher**.
 
+**While the car is parked**, Android Auto can show the whole player with its moving waveforms and notes, and you can touch it there. For that, install **ChipPlayer Screen** (`ChipPlayer-Screen-…-android.apk`) beside ChipPlayer, on Android 15 or newer, and start it on the car's display. It shows what ChipPlayer plays, and the phone gets the player back when you drive on or leave it; the music does not stop. It is an app of its own because Android Auto gives a parked car's display to games only, so this small one says that it is a game. Not every car or version of Android Auto may offer it.
+
 ### Good to know
 
 - Most SID tunes never end, so they play for three minutes and fade out. Set another length under **INFO**. A server can give the real one.
@@ -137,7 +139,7 @@ tizen package -t wgt -s ChipPlayer -o "$PWD/dist" -- "$PWD/dist/tizen"
 
 Add `-DCHIPPLAYER_BUNDLE_TUNES=OFF` to leave out the bundled tunes.
 
-GitHub Actions builds all but the TV app on every push, and publishes a release for every tag such as `v0.11.0`. The version is in `CMakeLists.txt`.
+GitHub Actions builds all but the TV app on every push, and publishes a release for every tag such as `v0.12.0`. The version is in `CMakeLists.txt`.
 
 ### Website
 
