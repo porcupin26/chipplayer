@@ -138,7 +138,7 @@ public:
         if (chips & 8) mmc5 = tape.add(Kind::Mmc5, clock);
         if (chips & 16) namco = tape.add(Kind::Namco163, clock);
         if (chips & 32) sunsoft = tape.add(Kind::Ay8910, clock / 2, .8, {0x10});
-        const int load = two(file, 8);
+        const int load = two(file, 8) ? two(file, 8) : 0x8000; // some leave it out
         const bool banked = std::any_of(file.begin() + 0x70, file.begin() + 0x78, [](uint8_t b) { return b; });
         const size_t before = banked ? size_t(load & 0xfff) : 0;
         rom.assign(before, 0);
@@ -225,7 +225,7 @@ std::string readNsf(const Bytes& d, const AtariOptions& o, Recording& r, core::P
     const bool pal = (d[0x7a] & 3) == 1;
     const double clock = pal ? 1662607 : 1789773;
     const int speed = two(d, pal ? 0x78 : 0x6e), start = two(d, 0x0a), play = two(d, 0x0c);
-    if (two(d, 8) < 0x6000) return "The file is damaged.";
+    if (two(d, 8) && two(d, 8) < 0x6000) return "The file is damaged.";
     const double micro = speed > 200 ? speed : pal ? 19997 : 16639;
     const auto every = uint64_t(micro * clock / 1e6);
     const auto run = plan(o, r);
@@ -251,9 +251,12 @@ public:
         load = two(file, 6);
         rom.assign(size_t(load), 0);
         rom.insert(rom.end(), file.begin() + 0x70, file.end());
-        rom.resize((rom.size() + 0x7fff) & ~size_t(0x3fff), 0xff);
+        size_t whole = 0x8000; // as cartridges have it, which do not look at the higher bits of a number that is too large
+        while (whole < rom.size()) whole *= 2;
+        rom.resize(whole, 0xff);
         std::copy(rom.begin(), rom.begin() + 0x8000, mem.begin());
-        for (int n = 0; n < 0x40; n += 8) { mem[size_t(n)] = 0xc3; mem[size_t(n + 1)] = uint8_t(load + n); mem[size_t(n + 2)] = uint8_t((load + n) >> 8); }
+        for (int n = 0; n < 0x40 && load >= 0x40; n += 8) { // those that begin at zero have it all with them
+            mem[size_t(n)] = 0xc3; mem[size_t(n + 1)] = uint8_t(load + n); mem[size_t(n + 2)] = uint8_t((load + n) >> 8); }
         mem[0xff06] = file[0x0e]; mem[0xff07] = file[0x0f];
         for (const auto [reg, v] : {std::pair{0x26, 0x80}, {0x24, 0x77}, {0x25, 0xff}, {0x1a, 0x80}}) write(uint16_t(0xff00 + reg), uint8_t(v));
     }
@@ -262,7 +265,7 @@ public:
     void write(uint16_t at, uint8_t v) override {
         if (at < 0x2000) return;
         if (at < 0x4000) {
-            const size_t bank = std::max<size_t>(1, v) % std::max<size_t>(1, rom.size() >> 14);
+            const size_t bank = std::max<size_t>(1, v & ((rom.size() >> 14) - 1));
             std::copy_n(rom.begin() + std::ptrdiff_t(bank << 14), 0x4000, mem.begin() + 0x4000);
             return;
         }
@@ -289,7 +292,7 @@ std::string readGbs(const Bytes& d, const AtariOptions& o, Recording& r, core::P
     r.game = text(d, 0x10, 32); r.author = text(d, 0x30, 32); r.date = text(d, 0x50, 32);
     r.system = "Game Boy";
     const int load = two(d, 6);
-    if (load < 0x70 || load >= 0x8000) return "The file is damaged.";
+    if (load >= 0x8000) return "The file is damaged.";
     constexpr double clock = 4194304;
     const auto run = plan(o, r);
     GameBoy c(d);
@@ -319,7 +322,7 @@ std::string readGbs(const Bytes& d, const AtariOptions& o, Recording& r, core::P
 class Engine final : public Cpu6502 {
 public:
     static constexpr double clock = 7159090.9;
-    explicit Engine(const Bytes& file) : Cpu6502(true), tape(clock), rom(0x100000, 0xff), ram(0x2000, 0) {
+    explicit Engine(const Bytes& file) : Cpu6502(true), tape(clock), rom(0x100000, 0xff), ram(0x8000, 0) {
         chip = tape.add(Kind::HuC6280, clock / 2);
         for (int i = 0; i < 8; ++i) bank[i] = file[size_t(8 + i)];
         const size_t at = size_t(two(file, 0x18) | two(file, 0x1a) << 16) & 0xfffff;
@@ -329,7 +332,7 @@ public:
     uint8_t read(uint16_t at) override {
         const int b = bank[at >> 13], low = at & 0x1fff;
         if (b < 0x80) return rom[size_t(b << 13 | low)];
-        if (b >= 0xf8 && b < 0xfc) return ram[size_t(low)];
+        if (b >= 0xf8 && b < 0xfc) return ram[size_t((b & 3) << 13 | low)]; // the SuperGrafx has four times as much, and tunes use it for themselves
         if (b != 0xff) return 0xff;
         switch (low) {
         case 0: { const bool was = picture; picture = false; return was ? 0x20 : 0; }
@@ -341,7 +344,7 @@ public:
     }
     void write(uint16_t at, uint8_t v) override {
         const int b = bank[at >> 13], low = at & 0x1fff;
-        if (b >= 0xf8 && b < 0xfc) { ram[size_t(low)] = v; return; }
+        if (b >= 0xf8 && b < 0xfc) { ram[size_t((b & 3) << 13 | low)] = v; return; }
         if (b != 0xff) return;
         if (low >= 0x800 && low < 0x80a) { tape.put(chip, time, low & 15, v); return; }
         switch (low) {
@@ -498,7 +501,7 @@ public:
         }
     }
     void system() override { // the calls from one slot to another, of which there is only one here
-        if (pc == 0x30) { // the address stands behind the call
+        if (pc == 0x30 && memory[0x30] == 0xc9) { // the address stands behind the call
             const int back = memory[sp] | memory[uint16_t(sp + 1)] << 8, next = back + 3;
             store(sp, uint8_t(next));
             store(uint16_t(sp + 1), uint8_t(next >> 8));
