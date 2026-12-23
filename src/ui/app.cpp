@@ -1,6 +1,7 @@
 #include "ui/app.h"
 #include "core/json.h"
 #include <algorithm>
+#include <utility>
 #include <cctype>
 #include <cmath>
 #include <tuple>
@@ -203,6 +204,7 @@ bool App::tick(double now) {
         // More of the same tune changes only what is drawn all the time.
         const bool more = !other && shown->song == player.current()->song && shown->length == player.current()->length && shown->channels.size() == player.current()->channels.size() && shown->rate == player.current()->rate;
         shown = player.current();
+        if (!more && dragging && held.tune) { dragging = undecided = false; target = -1; travelled = true; } // that was another tune
         if (shown && other) platform.playing(player.playing(), shown->title);
         if (!more) touchUp();
     }
@@ -671,14 +673,29 @@ void App::mouseDown(double px, double py) {
     pressed = true;
     travelled = false;
     speed = 0;
-    dragging = false;
+    dragging = undecided = false;
+    target = -1;
     for (int i = int(sliders.size()) - 1; i >= 0; --i)
-        if (sliders[size_t(i)].area.contains(p.x, p.y)) { dragging = true; held = sliders[size_t(i)]; held.move(p.x, p.y); touchUp(); return; }
+        if (sliders[size_t(i)].area.contains(p.x, p.y)) {
+            dragging = true;
+            held = sliders[size_t(i)];
+            undecided = held.tune && touchScreen;
+            if (!undecided) held.move(p.x, p.y);
+            touchUp();
+            return;
+        }
     dragList = listArea.contains(p.x, p.y);
 }
 void App::mouseMove(double px, double py) {
     if (!pressed) return;
     const Point p{px / unit, py / unit};
+    if (dragging && undecided) {
+        const double dx = std::abs(p.x - down.x), dy = std::abs(p.y - down.y);
+        if (std::hypot(dx, dy) <= 9) return;
+        undecided = false;
+        if (dy > dx) { dragging = false; travelled = true; return; } // up or down: not meant for the tune
+        held.move(down.x, down.y);
+    }
     if (dragging) { held.move(p.x, p.y); touchUp(); return; }
     if (std::hypot(p.x - down.x, p.y - down.y) > (touchScreen ? 9 : 5)) travelled = true;
     if (dragList && travelled) {
@@ -694,7 +711,9 @@ void App::mouseUp() {
     if (!pressed) return;
     pressed = false;
     if (dragging) {
-        dragging = false;
+        if (undecided) held.move(down.x, down.y); // a tap
+        dragging = undecided = false;
+        if (target >= 0) player.seek(std::exchange(target, -1));
         touchUp();
         return;
     }
@@ -787,6 +806,7 @@ const Canvas& App::paint() {
         drawBase(base);
     }
     player.view(view);
+    if (target >= 0) view.position = target;
     std::memcpy(screen.pixels(), base.pixels(), size_t(base.width()) * size_t(base.height()) * 4);
     drawLive(screen);
     return screen;

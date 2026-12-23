@@ -107,7 +107,7 @@ private:
     enum class Shape { Wide, Tall, Short };     // a desk, a phone upright, a phone on its side
     struct Item { std::string name, detail, type; bool folder = false; std::filesystem::path path; net::Entry entry; bool more = false; int bundled = -1; };
     struct Button { Rect area; std::function<void()> action; };
-    struct Slider { Rect area; std::function<void(double x, double y)> move; };
+    struct Slider { Rect area; std::function<void(double x, double y)> move; bool tune = false; }; // tune: it moves through the tune, sideways
 
     Platform& platform;
     player::Player& player;
@@ -127,6 +127,8 @@ private:
     std::vector<Slider> sliders;
     bool dragging = false;
     Slider held;                                // the one being dragged; repainting makes new ones
+    bool undecided = false;                     // a finger is on the notes or the line, and may only be passing
+    double target = -1;                         // where the tune goes on when the drag ends. Going there all the time would chop up the music.
     bool pressed = false, dragList = false, travelled = false;
     Point down{0, 0}, last{0, 0};
     double lastTime = 0, speed = 0;

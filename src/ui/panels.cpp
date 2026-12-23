@@ -853,15 +853,15 @@ void App::drawTransport(Canvas& c) {
         sliders.push_back({a.volume, [this, s](double x, double) { settings.volume = std::clamp((x - s.x - 5) / (s.w - 10), 0., 1.); player.apply(settings); }});
     }
     c.text(a.total, shown ? clockText(shown->length) : "-:--", 12, t.muted, Font::Mono, Align::Center);
-    if (shown) sliders.push_back({a.line, [this, line = a.line](double x, double) { if (shown) player.seek(std::clamp((x - line.x) / line.w, 0., 1.) * shown->length); }});
+    if (shown) sliders.push_back({a.line, [this, line = a.line](double x, double) { if (shown) target = std::clamp((x - line.x) / line.w, 0., 1.) * shown->length; }, true});
     if (shown && rollArea.w > 0) {
         // Dragging the notes moves the song under the line.
         const auto from = std::make_shared<std::pair<double, double>>(-1, 0);
         const double span = std::clamp(rollArea.w / 120, 3., 8.);
         sliders.push_back({rollArea, [this, from, span](double x, double) {
             if (from->first < 0) *from = {x, player.position()};
-            else if (std::abs(x - from->first) > 2) player.seek(from->second - (x - from->first) / rollArea.w * span);
-        }});
+            else if (shown && (target >= 0 || std::abs(x - from->first) > 2)) target = std::clamp(from->second - (x - from->first) / rollArea.w * span, 0., double(shown->length));
+        }, true});
     }
 }
 

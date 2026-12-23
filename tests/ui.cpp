@@ -165,6 +165,39 @@ int main(int argc, char** argv) {
         app.open({folder / "notes.txt"});
         CHECK(wait(app, [&] { return !app.status().empty(); }));
     }
+    { // swiping over a phone's screen does not disturb the music; dragging the notes moves it once, at the end
+        ui::App app(desk, player, folder / "phone.json", {}, true);
+        app.open({folder / "Two.sid"});
+        CHECK(wait(app, [&] { return player.current() && player.current()->machine == player::Machine::C64 && player.current()->complete; }));
+        app.resize(1080, 2340, 1080 / 390.);
+        app.showPlayer();
+        app.tick(now());
+        app.paint();
+        player.seek(5);
+        player.play(true);
+        int jumps = 0;
+        const auto swipe = [&](double x, double y, double dx, double dy) {
+            double before = player.position();
+            const auto look = [&] {
+                if (std::abs(player.position() - before) > .001) ++jumps;
+                player.render(out.data(), 480);
+                before = player.position();
+            };
+            app.mouseDown(x, y);
+            look();
+            for (int i = 1; i <= 20; ++i) { app.mouseMove(x + dx * i / 20, y + dy * i / 20); look(); app.tick(now()); app.paint(); }
+            app.mouseUp();
+            look();
+        };
+        for (double y = 2300; y > 700; y -= 40) swipe(500, y, 90, -600);
+        CHECK(jumps == 0);
+        int moved = 0;
+        for (double y = 2300; y > 700; y -= 40) { jumps = 0; swipe(600, y, -300, 40); CHECK(jumps <= 1); moved += jumps; }
+        CHECK(moved > 3);
+        jumps = 0;
+        for (double y = 2300; y > 1800; y -= 20) swipe(500, y, 0, 0); // a tap on the line does, too
+        CHECK(jumps > 0);
+    }
     CHECK(fs::exists(folder / "settings.json"));
     {
         const std::string own = "{\"server\": \"http://127.0.0.1:9\"}";

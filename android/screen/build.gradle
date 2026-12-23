@@ -2,7 +2,7 @@ plugins { id 'com.android.application' }
 
 // ChipPlayer Screen: a place for ChipPlayer's picture on the display of a parked car. It has no code of the player itself.
 def number = (file('../../CMakeLists.txt').text =~ /project\(ChipPlayer VERSION (\d+)\.(\d+)\.(\d+)/)[0]
-def revision = 1 // raise it to publish this app alone, 0 again with the player's next version
+def revision = 0 // raise it to publish this app alone, and 0 again with the player's next version
 def key = System.getenv('CHIPPLAYER_KEYSTORE')
 
 android {
