@@ -93,7 +93,7 @@ jobs:
       - uses: actions/checkout@v7
         with: { submodules: true }
       - uses: actions/setup-java@v6
-        with: { distribution: temurin, java-version: "21" }
+        with: { distribution: temurin, java-version: "21", cache: gradle }
       - name: Install the NDK
         run: |
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
@@ -109,7 +109,12 @@ jobs:
           else
             echo "::warning::No signing key is set, so this APK carries a throwaway debug key. See README.md."
           fi
-          cd android && ./gradlew --no-daemon assembleRelease
+          cd android
+          for wait in 60 180 300 0; do # Maven's server turns GitHub's machines away at times
+            ./gradlew --no-daemon assembleRelease && exit 0
+            sleep $wait
+          done
+          exit 1
       - name: Pack
         run: |
           v=$(sed -n 's/^project(ChipPlayer VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)
