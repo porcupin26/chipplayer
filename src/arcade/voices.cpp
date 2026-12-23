@@ -3,7 +3,6 @@
 #include <cmath>
 
 namespace ar {
-double noteOf(double hz) { return hz > 0 ? std::clamp(69 + 12 * std::log2(hz / 440), -20., 160.) : 0; }
 
 namespace {
 // Bit n of the entry for an operator: it is bent by operator n.

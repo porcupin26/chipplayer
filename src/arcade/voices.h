@@ -1,7 +1,9 @@
 // What a chip's voices are set to, read from its registers. The same for every chip, so that one screen can show them all.
 #pragma once
 #include "arcade/vgm.h"
+#include <algorithm>
 #include <array>
+#include <cmath>
 #include <memory>
 
 namespace ar {
@@ -50,5 +52,5 @@ protected:
     void strike(int v) { hit |= uint32_t(1) << v; }
 };
 int voicesOf(const Part&);
-double noteOf(double hz);
+inline double noteOf(double hz) { return hz > 0 ? std::clamp(69 + 12 * std::log2(hz / 440), -20., 160.) : 0; }
 }
