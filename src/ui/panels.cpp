@@ -126,6 +126,19 @@ void App::logo(Canvas& c, double x, double y, double size) {
     else ball(c, x + size / 2, y + size / 2, size / 2);
 }
 
+Canvas App::cover(int size) {
+    Canvas c;
+    c.resize(size, size, size / 256.);
+    const auto& t = theme();
+    c.gradient({0, 0, 257, 257}, t.border, t.screen);
+    c.round({14, 14, 228, 228}, 10, t.screen);
+    logo(c, c64() ? 86 : 73, 52, 110);
+    const std::string name = !shown ? "CHIPPLAYER" : c64() ? "COMMODORE 64" : arcade() ? "SOUND CHIPS" : "AMIGA";
+    c.text({20, 184, 216, 28}, name, 22, t.bright, Font::Bold, Align::Center);
+    if (shown) c.text({24, 211, 208, 18}, shown->format, 12, t.text, Font::Mono, Align::Center);
+    return c;
+}
+
 // --- the top ------------------------------------------------------------------------------------
 
 void App::drawHeader(Canvas& c) {

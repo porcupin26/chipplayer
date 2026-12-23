@@ -35,3 +35,5 @@ android {
     }
     lint { checkReleaseBuilds false }
 }
+
+dependencies { implementation 'androidx.media:media:1.7.1' } // for cars that search, and for old versions of Android

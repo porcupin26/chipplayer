@@ -22,6 +22,10 @@
 
 libresidfp, libsidplayfp, UADE, OpenMPT, libxmp and Hively are here as [SidReaper](https://github.com/porcupin26/SidReaper) and [PaulaReaper](https://github.com/porcupin26/PaulaReaper) use them, and so are parts of the player's own code. Changes are marked "SidReaper change", "PaulaReaper change" or "ChipPlayer change" in the source.
 
+## In the Android app only
+
+The AndroidX libraries `media` and `core`, with what they need, are fetched when it is built. They are by the Android Open Source Project, under the Apache License 2.0. That goes together with version 3 of the GPL, which ChipPlayer's "version 2 or later" allows, so the Android app as a whole is under version 3.
+
 ## The replayers
 
 `third_party/uade/players` holds the Amiga programs that UADE ships. They come from many authors, some from commercial games, and UADE says of them: "Files under players/ directory are licensed with various different licenses and quite a many different copyright holders. See inside the player binaries for more details." They are built into the player. Keep that in mind before you pass it on.

@@ -42,6 +42,11 @@ std::string escaped(const std::string& text);                             // for
 bool readInfo(const std::string& json, ServerInfo&, std::string& error);
 bool readListing(const std::string& json, Listing&, std::string& error);
 
+// Asks at once and waits for the answer. `call` is browse or search, the argument a path or a query.
+bool fetchListing(const std::string& base, const std::string& token, const std::string& call, const std::string& argument, const std::string& in, const std::string& formats,
+                  const std::string& cursor, Listing&, std::string& error, const std::atomic<bool>& cancel);
+std::string cleanToken(const std::string&);
+
 class Server {
 public:
     ~Server();

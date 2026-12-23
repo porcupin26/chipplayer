@@ -179,7 +179,7 @@ bool App::tick(double now) {
         case net::Server::Event::Listed: takeListing(e.listing); break;
         case net::Server::Event::Fetched: player.open(e.source); break;
         case net::Server::Event::ListFailed: if (!connected) setup = true; say(e.error); break;
-        case net::Server::Event::FetchFailed: say(e.error); break;
+        case net::Server::Event::FetchFailed: trouble = e.error; say(e.error); break;
         }
         touchUp();
         e = {};
@@ -187,6 +187,7 @@ bool App::tick(double now) {
     if (player.poll()) {
         const auto error = player.takeError();
         if (!error.empty()) {
+            trouble = error;
             say(error);
             if (player.current()) {} // the start plays, the rest does not come
             else if (++skipped < int(queue.size()) && skipped < 20 && wasPlaying && at + 1 < int(queue.size())) playItem(at + 1);
@@ -470,6 +471,7 @@ void App::playItem(int index) {
     at = index;
     const auto& item = queue[size_t(at)];
     message.clear();
+    trouble.clear();
     server.cancelFetch();
     if (!item.entry.files.empty()) {
         server.fetch(item.entry);
@@ -480,11 +482,43 @@ void App::playItem(int index) {
         s->name = core::toUtf8(item.path.filename());
         s->folder = item.path.parent_path();
         s->data = core::readFile(item.path, 32 << 20);
-        if (s->data.empty()) say("Could not read " + s->name);
+        if (s->data.empty()) say(trouble = "Could not read " + s->name);
         else player.open(std::move(s));
     }
     touchUp();
 }
+App::Now App::now() const {
+    Now n;
+    if (const auto s = player.current()) {
+        n.title = s->title; n.author = s->author; n.released = s->released; n.format = s->format;
+        n.length = s->length; n.song = s->song; n.songs = s->songs; n.any = true;
+        n.position = player.position();
+        n.playing = player.playing() && !player.finished();
+    }
+    const Item* item = at >= 0 && at < int(queue.size()) ? &queue[size_t(at)] : nullptr;
+    n.loading = server.fetching() || player.loading();
+    if (item && n.author.empty()) n.author = item->entry.files.empty() ? item->detail : item->entry.author;
+    if (item && (!n.any || n.loading || !trouble.empty())) { n.title = item->name; n.author = item->detail; n.released.clear(); }
+    else if (item && core::lower(item->name).find(core::lower(n.title)) != std::string::npos) n.title = item->name; // Turrican: Bonus, and not only Bonus
+    n.next = at + 1 < int(queue.size());
+    n.previous = at > 0 || n.any;
+    n.repeat = repeat;
+    n.trouble = trouble;
+    return n;
+}
+App::Playable App::current() const {
+    if (at < 0 || at >= int(queue.size())) return {};
+    const auto& i = queue[size_t(at)];
+    return {i.name, i.detail, i.type, i.path, i.entry, i.bundled};
+}
+void App::playList(std::vector<Playable> list, int first) {
+    if (first < 0 || first >= int(list.size())) return;
+    queue.clear();
+    for (auto& p : list) { Item i; i.name = std::move(p.name); i.detail = std::move(p.detail); i.type = std::move(p.type); i.path = std::move(p.path); i.entry = std::move(p.entry); i.bundled = p.bundled; queue.push_back(std::move(i)); }
+    skipped = 0;
+    playItem(first);
+}
+
 void App::step(int by) {
     if (by < 0 && player.position() > 3 && shown) { player.seek(0); player.play(true); touchUp(); return; }
     if (at + by >= 0 && at + by < int(queue.size())) playItem(at + by);

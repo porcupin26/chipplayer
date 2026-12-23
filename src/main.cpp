@@ -9,6 +9,7 @@
 #include <string>
 #include <vector>
 #ifdef __ANDROID__
+#include "engine_android.h"
 #include <jni.h>
 #endif
 
@@ -52,8 +53,6 @@ struct Window final : ui::Platform {
 };
 
 #ifdef __ANDROID__
-std::atomic<bool> pauseAsked{false};
-
 template <class F> void withActivity(F&& f) {
     auto* env = static_cast<JNIEnv*>(SDL_GetAndroidJNIEnv());
     if (!env || env->PushLocalFrame(16) != 0) return;
@@ -61,11 +60,7 @@ template <class F> void withActivity(F&& f) {
     if (env->ExceptionCheck()) env->ExceptionClear();
     env->PopLocalFrame(nullptr);
 }
-void Window::playing(bool on, const std::string&) { // the title may hold what JNI's strings cannot, so it stays here
-    withActivity([&](JNIEnv* env, jobject activity, jclass type) {
-        if (auto m = env->GetMethodID(type, "setPlaying", "(Z)V")) env->CallVoidMethod(activity, m, jboolean(on));
-    });
-}
+void Window::playing(bool, const std::string&) {} // the engine sees it by itself
 std::string nameOf(const std::string& uri) { // the file's own name, which says what it is
     std::string name;
     withActivity([&](JNIEnv* env, jobject activity, jclass type) {
@@ -101,6 +96,7 @@ std::vector<std::filesystem::path> take(const std::vector<std::string>& files, [
     return paths;
 }
 
+#ifndef __ANDROID__
 void SDLCALL sound(void* user, SDL_AudioStream* stream, int more, int) {
     auto& player = *static_cast<player::Player*>(user);
     float buffer[2 * 1024];
@@ -111,12 +107,8 @@ void SDLCALL sound(void* user, SDL_AudioStream* stream, int more, int) {
         frames -= n;
     }
 }
-}
-
-#ifdef __ANDROID__
-// Another app wants to be heard, or the headphones were pulled out.
-extern "C" JNIEXPORT void JNICALL Java_io_github_porcupin26_chipplayer_ChipPlayerActivity_askPause(JNIEnv*, jclass) { pauseAsked = true; }
 #endif
+}
 
 int main(int argc, char** argv) {
     bool check = false;                          // for the build server: start, draw for a moment, and leave
@@ -133,15 +125,18 @@ int main(int argc, char** argv) {
     SDL_SetHint(SDL_HINT_ANDROID_TRAP_BACK_BUTTON, "1");
     SDL_SetHint(SDL_HINT_AUDIO_DEVICE_STREAM_ROLE, "Music");
     if (!SDL_Init(SDL_INIT_VIDEO)) return fail();
+#ifndef __ANDROID__
     SDL_InitSubSystem(SDL_INIT_AUDIO);           // without it there is still something to see, and a message
+#endif
     Window platform;
+#ifdef __ANDROID__
+    constexpr bool touch = true;
+    Engine& engine = Engine::get();              // it was there before this window, and will be after it
+    platform.library = engine.app.ownTunes();
+#else
     char* where = SDL_GetPrefPath(nullptr, "chipplayer");
     const auto home = core::pathFromUtf8(where ? where : "");
     SDL_free(where);
-#ifdef __ANDROID__
-    constexpr bool touch = true;
-    platform.library = home / "tunes";
-#else
     constexpr bool touch = false;
 #endif
 
@@ -154,6 +149,7 @@ int main(int argc, char** argv) {
     SDL_SetWindowMinimumSize(platform.window, 340, 340);
     SDL_SetRenderVSync(renderer, 1);
 
+#ifndef __ANDROID__
     player::Player player;
     player.prepare(48000);
     std::string soundError;
@@ -161,10 +157,16 @@ int main(int argc, char** argv) {
     SDL_AudioStream* stream = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, sound, &player);
     if (stream) SDL_ResumeAudioStreamDevice(stream);
     else soundError = std::string("No sound: ") + SDL_GetError();
+#endif
 
     {
+#ifdef __ANDROID__
+        ui::App& app = engine.app;
+        engine.attach(&platform);
+#else
         ui::App app(platform, player, home / "settings.json", platform.library, touch);
         if (!soundError.empty()) app.say(soundError);
+#endif
         std::vector<std::filesystem::path> given;
 #ifndef __ANDROID__
         for (int i = 1; i < argc; ++i) if (argv[i][0] != '-') given.push_back(core::pathFromUtf8(argv[i])); // SDL gives UTF-8 on every system
@@ -187,8 +189,17 @@ int main(int argc, char** argv) {
                 break;
             }
             SDL_Event e;
+#ifdef __ANDROID__
+            std::unique_lock<std::recursive_mutex> mine(engine.lock); // the car and the notification use the same player
+#endif
             const bool busy = app.animated();
+#ifdef __ANDROID__
+            mine.unlock();
+#endif
             bool have = SDL_WaitEventTimeout(&e, visible && (busy || moved || seconds() < repaint) ? std::clamp(int(std::ceil((nextFrame - seconds()) * 1000)), 0, 30) : 100);
+#ifdef __ANDROID__
+            mine.lock();
+#endif
             for (; have; have = SDL_PollEvent(&e)) {
                 const auto at = [&](float x, float y) { return ui::Point{x * density() - usable.x, y * density() - usable.y}; };
                 switch (e.type) {
@@ -219,6 +230,8 @@ int main(int argc, char** argv) {
                     case SDLK_PAGEDOWN: app.key(ui::Key::PageDown); break;
                     case SDLK_TAB: app.key(ui::Key::Tab); break;
                     case SDLK_MEDIA_PLAY_PAUSE: if (!e.key.repeat && !text) app.key(ui::Key::Space); break;
+                    case SDLK_MEDIA_PLAY: app.play(true); break;
+                    case SDLK_MEDIA_PAUSE: case SDLK_MEDIA_STOP: app.play(false); break;
                     case SDLK_SPACE: if (!text && !e.key.repeat) app.key(ui::Key::Space); break;
                     case SDLK_MEDIA_NEXT_TRACK: app.key(ui::Key::Next); break;
                     case SDLK_MEDIA_PREVIOUS_TRACK: app.key(ui::Key::Previous); break;
@@ -247,10 +260,12 @@ int main(int argc, char** argv) {
                 if (!error.empty()) app.say(error);
             }
 #ifdef __ANDROID__
-            if (pauseAsked.exchange(false)) app.pause();
-#endif
+            const double now = seconds();
+            const bool news = engine.tick() || now < repaint;
+#else
             const double now = seconds();
             const bool news = app.tick(now) || now < repaint;
+#endif
             if (!visible || !(news || moved) || now < nextFrame) continue;
             nextFrame = now + (touch ? 1 / 32. : 1 / 62.);
             if (moved) {
@@ -278,12 +293,21 @@ int main(int argc, char** argv) {
             if (texture) SDL_RenderTexture(renderer, texture, nullptr, &to);
             if (SDL_RenderPresent(renderer)) ++drawn;
         }
+#ifdef __ANDROID__
+        engine.attach(nullptr);
+#else
         platform.playing(false, "");
+#endif
         if (texture) SDL_DestroyTexture(texture);
     }
+#ifndef __ANDROID__
     if (stream) SDL_DestroyAudioStream(stream);
+#endif
     SDL_DestroyRenderer(renderer);
     SDL_DestroyWindow(platform.window);
     SDL_Quit();
+#ifdef __ANDROID__
+    Engine::allowWindows();                      // it has just been forgotten
+#endif
     return 0;
 }

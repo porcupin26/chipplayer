@@ -77,6 +77,12 @@ Some formats keep their samples in a second file, such as `mdat.title` and `smpl
 
 **INFO** shows what is known about the tune, and the names of its samples, where many musicians left a message.
 
+### In the car
+
+The Android app works with **Android Auto**, and in cars with Android built in. There you find the tunes you played last, the bundled ones, your own, and the server's. You can search, or say "play Commando on ChipPlayer". Play, pause, next and previous also work from the steering wheel, a headset, a watch and the lock screen, and the music pauses for a call and goes on afterwards.
+
+Android Auto hides apps that do not come from Google Play until you allow them, once: in Android Auto's settings on the phone, tap **Version** at the bottom, then its number ten times, to become a developer. Then open the menu at the top right, **Developer settings**, and turn on **Unknown sources**. After that ChipPlayer is under **Customize launcher**.
+
 ### Good to know
 
 - Most SID tunes never end, so they play for three minutes and fade out. Set another length under **INFO**. A server can give the real one.
@@ -131,7 +137,7 @@ tizen package -t wgt -s ChipPlayer -o "$PWD/dist" -- "$PWD/dist/tizen"
 
 Add `-DCHIPPLAYER_BUNDLE_TUNES=OFF` to leave out the bundled tunes.
 
-GitHub Actions builds all but the TV app on every push, and publishes a release for every tag such as `v0.10.0`. The version is in `CMakeLists.txt`.
+GitHub Actions builds all but the TV app on every push, and publishes a release for every tag such as `v0.11.0`. The version is in `CMakeLists.txt`.
 
 ### Website
 

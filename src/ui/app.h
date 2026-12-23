@@ -80,6 +80,27 @@ public:
     const std::string& serverField() const { return address; }
     const std::string& status() const { return message; }
 
+    // For whoever plays without the screen: see remote.h
+    struct Playable { std::string name, detail, type; std::filesystem::path path; net::Entry entry; int bundled = -1; };
+    struct Now {
+        std::string title, author, released, format, trouble; // trouble: why nothing plays
+        double length = 0, position = 0;
+        int song = 0, songs = 0;
+        bool any = false, playing = false, loading = false, next = false, previous = false, repeat = false;
+    };
+    Now now() const;
+    Playable current() const;           // what the list calls the tune that plays
+    void playList(std::vector<Playable>, int first);
+    void play(bool on) { if (shown && player.playing() != on) toggle(); }
+    void skip(int by) { step(by); }
+    void seek(double seconds) { player.seek(seconds); touchUp(); }
+    void otherSong(int by) { changeSong(by); }
+    void setRepeat(bool on) { repeat = on; touchUp(); }
+    Canvas cover(int size);             // a picture of the machine that plays
+    const std::filesystem::path& ownTunes() const { return library; }
+    std::string serverAddress() const { return server.address(); }
+    std::string serverToken() const { return server.address().empty() ? "" : secret; }
+
 private:
     enum class Page { Player, Tunes };
     enum class Shape { Wide, Tall, Short };     // a desk, a phone upright, a phone on its side
@@ -148,6 +169,7 @@ private:
     bool stereoPage = false;                    // in place of the INFO tab
     bool repeat = false;
     int skipped = 0;                            // tunes in a row that could not be played
+    std::string trouble;                        // with the one that should play
     player::View view;
     std::shared_ptr<const player::Song> shown;
     bool wasPlaying = false;

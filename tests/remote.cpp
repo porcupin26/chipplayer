@@ -1,0 +1,110 @@
+// The lists and orders for cars and other places without our screen, with bundled tunes, own ones, and a server that is not there.
+// With an address as argument it browses and plays from that server as well.
+#include "check.h"
+#include "core/files.h"
+#include "tunes.h"
+#include "ui/remote.h"
+#include <chrono>
+#include <thread>
+
+namespace {
+struct Nowhere final : ui::Platform {
+    void openFiles() override {}
+    void typing(bool, ui::Rect, Text) override {}
+    std::string clipboard() override { return {}; }
+    void playing(bool, const std::string&) override {}
+};
+double now() { return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
+}
+
+int main(int argc, char** argv) {
+    namespace fs = std::filesystem;
+    using ui::Remote;
+    const auto home = fs::temp_directory_path() / ("chipplayer-remote-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    fs::create_directories(home / "tunes");
+    const auto sid = tunes::sid();
+    CHECK(core::writeFile(home / "tunes" / "My own.sid", sid.data(), sid.size()));
+    CHECK(core::writeFile(home / "tunes" / "smpl.part", "x", 1));
+    ui::App::usualServer = argc > 1 ? argv[1] : "http://127.0.0.1:9";
+    CHECK(Remote::cleanWords("Play Commando, by Rob Hubbard!") == "commando rob hubbard" && Remote::cleanWords(" the play ") == "the" && Remote::cleanWords("").empty());
+
+    Nowhere nowhere;
+    std::string error, title;
+    std::vector<Remote::Node> nodes;
+    const auto wait = [](ui::App& app, player::Player& player, auto&& until) {
+        std::vector<float> out(960);
+        for (const double end = now() + 30; now() < end;) { app.tick(now()); player.render(out.data(), 480); if (until()) return true; std::this_thread::sleep_for(std::chrono::milliseconds(1)); }
+        return false;
+    };
+    {
+        player::Player player;
+        player.prepare(48000);
+        std::recursive_mutex lock;
+        ui::App app(nowhere, player, home / "settings.json", home / "tunes", true);
+        Remote r(app, lock, home / "recent.json");
+        CHECK(r.children("/", nodes, error) && nodes.size() == 4 && nodes[0].folder);
+        CHECK(r.children("recent", nodes, error) && nodes.empty());
+        CHECK(r.children("bundled", nodes, error) && nodes.size() == 2 && nodes[0].folder);
+        CHECK(r.children("bundled/c64", nodes, error) && nodes.size() > 40 && !nodes[0].folder);
+        CHECK(app.now().title.empty() && !app.now().any && !app.now().next);
+        CHECK(r.play(nodes[3].id, error) && app.now().loading && app.now().title == nodes[3].title && app.now().next);
+        CHECK(wait(app, player, [&] { return app.now().playing && !app.now().loading && app.now().position > 2.1; }));
+        r.remember();
+        app.play(false);
+        CHECK(!app.now().playing && app.now().any);
+        CHECK(r.resume(error) && app.now().playing);
+        app.skip(1);
+        CHECK(wait(app, player, [&] { return app.now().playing && !app.now().loading; }));
+        CHECK(r.children("recent", nodes, error) && nodes.size() == 1);
+        app.setRepeat(true);
+        CHECK(app.now().repeat && app.cover(64).width() == 64);
+        CHECK(r.children("mine", nodes, error) && nodes.size() == 1 && nodes[0].title == "My own");
+        CHECK(r.play(nodes[0].id, error) && wait(app, player, [&] { return app.now().playing && !app.now().loading && app.now().position > 2.1; }) && !app.now().next);
+        r.remember();
+        CHECK(r.children("recent", nodes, error) && nodes.size() == 2 && nodes[0].title == "My own");
+        title = nodes[1].title;
+        CHECK(r.playWords("play Commando by Rob Hubbard", error) && core::lower(app.now().title) == "commando");
+        CHECK(r.children("find:my own", nodes, error) && nodes.size() == 1);
+        CHECK(r.children("find:commando", nodes, error) && nodes.size() > 1 && nodes[0].title == "Commando"); // not the bionic one
+        CHECK(!r.playWords("zzzz qqqq", error) && !error.empty());
+        for (const char* bad : {"", "x", "tune:", "tune:1", "tune:9999:bundled/c64", "tune:-5:mine", "tune:0:nothing", "dir:", "dir:x"}) { error.clear(); CHECK(!r.play(bad, error) && !error.empty()); }
+        error.clear();
+        CHECK(!r.children("nothing", nodes, error) && nodes.size() == 1 && nodes[0].folder); // a line that says why
+        CHECK(app.serverAddress().empty() && r.children("server", nodes, error) && nodes.size() == 1 && nodes[0].id == "connect"); // nobody has been asked yet
+        error.clear();
+        const bool there = r.children("connect", nodes, error);
+        CHECK(there == (argc > 1) && app.serverAddress() == ui::App::usualServer);
+        if (there) {
+            CHECK(nodes.size() > 3 && nodes[0].folder);
+            while (nodes[0].folder && error.empty()) { std::printf("%s\n", nodes[0].id.c_str()); CHECK(r.children(std::string(nodes[0].id), nodes, error) && !nodes.empty()); if (nodes.empty()) break; }
+            std::printf("%zu, %s, last %s\n", nodes.size(), nodes[0].title.c_str(), nodes.back().id.c_str());
+        } else {
+            CHECK(!error.empty() && nodes.size() == 1 && nodes[0].id == "again:connect");
+            CHECK(!r.children("again:connect", nodes, error));
+            CHECK(r.playWords("commando", error)); // the bundled one does
+        }
+    }
+    { // another day
+        player::Player player;
+        player.prepare(48000);
+        std::recursive_mutex lock;
+        ui::App app(nowhere, player, home / "settings.json", home / "tunes", true);
+        Remote r(app, lock, home / "recent.json");
+        CHECK(r.children("recent", nodes, error) && nodes.size() == 2 && nodes[1].title == title);
+        CHECK(r.children("last", nodes, error) && nodes.size() == 1 && nodes[0].title == "My own");
+        CHECK(r.playWords("", error) && app.now().title == "My own" && app.now().next);
+        CHECK(wait(app, player, [&] { return app.now().playing; }));
+    }
+    CHECK(core::writeFile(home / "recent.json", "[{\"name\":\"x\"},{\"bundled\":\"gone\",\"name\":\"y\"},7,{\"path\":\"/gone\",\"name\":\"z\"}]", 80));
+    {
+        player::Player player;
+        player.prepare(48000);
+        std::recursive_mutex lock;
+        ui::App app(nowhere, player, home / "settings.json", home / "tunes", true);
+        Remote r(app, lock, home / "recent.json");
+        CHECK(r.children("recent", nodes, error) && nodes.empty() && r.resume(error) && app.now().loading);
+    }
+    fs::remove_all(home);
+    std::printf(failures ? "%d failed\n" : "all good\n", failures);
+    return failures != 0;
+}

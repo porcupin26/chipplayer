@@ -150,12 +150,16 @@ void Server::drop(std::unique_ptr<Task>& slot) {
     old.push_back(std::move(slot)); // it ends when it notices; nobody waits for it
 }
 void Server::cancelFetch() { drop(tune); }
+std::string cleanToken(const std::string& secret) {
+    std::string token;
+    for (char c : secret) if (static_cast<unsigned char>(c) > 32 && static_cast<unsigned char>(c) < 127) token += c;
+    return token;
+}
 void Server::configure(const std::string& address, const std::string& secret) {
     drop(list);
     drop(tune);
     base = address;
-    token.clear();
-    for (char c : secret) if (static_cast<unsigned char>(c) > 32 && static_cast<unsigned char>(c) < 127) token += c;
+    token = cleanToken(secret);
 }
 void Server::start(std::unique_ptr<Task>& slot, std::function<void(Event&, const std::atomic<bool>&)> work) {
     drop(slot);
@@ -178,22 +182,25 @@ void Server::connect() {
         if (e.error.empty() && readInfo(std::string(r.body.begin(), r.body.end()), e.info, e.error)) e.type = Event::Connected;
     });
 }
+bool fetchListing(const std::string& base, const std::string& token, const std::string& call, const std::string& argument, const std::string& in, const std::string& formats,
+                  const std::string& cursor, Listing& out, std::string& error, const std::atomic<bool>& cancel) {
+    const bool search = call == "search";
+    auto url = base + "/v1/" + call + (search ? "?q=" : "?path=") + escaped(argument);
+    if (!in.empty()) url += "&in=" + escaped(in);
+    if (!formats.empty()) url += "&format=" + escaped(formats);
+    if (!cursor.empty()) url += "&cursor=" + escaped(cursor);
+    const auto r = load(url, base, token, longestAnswer, cancel);
+    error = trouble(r);
+    (search ? out.query : out.path) = argument;
+    out.found = search;
+    out.in = in;
+    out.formats = formats;
+    out.more = !cursor.empty();
+    return error.empty() && readListing(std::string(r.body.begin(), r.body.end()), out, error);
+}
 void Server::ask(const std::string& call, const std::string& argument, const std::string& in, const std::string& formats, const std::string& cursor) {
     start(list, [=, base = base, token = token](Event& e, const std::atomic<bool>& cancel) {
-        const bool search = call == "search";
-        auto url = base + "/v1/" + call + (search ? "?q=" : "?path=") + escaped(argument);
-        if (!in.empty()) url += "&in=" + escaped(in);
-        if (!formats.empty()) url += "&format=" + escaped(formats);
-        if (!cursor.empty()) url += "&cursor=" + escaped(cursor);
-        const auto r = load(url, base, token, longestAnswer, cancel);
-        e.type = Event::ListFailed;
-        e.error = trouble(r);
-        (search ? e.listing.query : e.listing.path) = argument;
-        e.listing.found = search;
-        e.listing.in = in;
-        e.listing.formats = formats;
-        e.listing.more = !cursor.empty();
-        if (e.error.empty() && readListing(std::string(r.body.begin(), r.body.end()), e.listing, e.error)) e.type = Event::Listed;
+        e.type = fetchListing(base, token, call, argument, in, formats, cursor, e.listing, e.error, cancel) ? Event::Listed : Event::ListFailed;
     });
 }
 void Server::browse(const std::string& path, const std::string& cursor) { ask("browse", path, "", "", cursor); }

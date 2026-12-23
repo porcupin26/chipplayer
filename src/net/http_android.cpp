@@ -1,15 +1,15 @@
-// Asks ChipPlayerActivity.httpGet, which uses HttpURLConnection.
+// Asks Bridge.httpGet, which uses HttpURLConnection.
 #include "net/http.h"
 #include <cstdlib>
 #include <jni.h>
 
-extern "C" void* SDL_GetAndroidJNIEnv(void);
-extern "C" void* SDL_GetAndroidActivity(void);
-
 namespace net {
+JNIEnv* javaHere(); // src/engine_android.cpp
+jclass javaBridge();
+
 Response get(const std::string& url, const Headers& headers, size_t limit, const std::atomic<bool>&) {
     Response r;
-    auto* env = static_cast<JNIEnv*>(SDL_GetAndroidJNIEnv());
+    auto* env = javaHere();
     if (!env || env->PushLocalFrame(64) != 0) { r.error = "No connection to the system"; return r; }
     const auto text = [&](jobject o) {
         std::string s;
@@ -18,8 +18,7 @@ Response get(const std::string& url, const Headers& headers, size_t limit, const
         if (c) { s = c; env->ReleaseStringUTFChars(static_cast<jstring>(o), c); }
         return s;
     };
-    auto activity = static_cast<jobject>(SDL_GetAndroidActivity());
-    jclass type = activity ? env->GetObjectClass(activity) : nullptr;
+    jclass type = javaBridge();
     jmethodID method = type ? env->GetStaticMethodID(type, "httpGet", "(Ljava/lang/String;[Ljava/lang/String;I)[Ljava/lang/Object;") : nullptr;
     if (method) {
         jobjectArray fields = env->NewObjectArray(jsize(headers.size() * 2 + 2), env->FindClass("java/lang/String"), nullptr);
