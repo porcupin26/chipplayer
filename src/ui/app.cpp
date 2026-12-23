@@ -229,7 +229,7 @@ void App::refresh() {
     listScroll = 0;
     removing = false;
     if (tab == Tab::Local) { if (bundle.empty()) listLocal(folder); else listBundle(bundle); }
-    else if (tab == Tab::Server && connected) { if (serverQuery.empty()) listServer(serverPath); else server.search(serverQuery); }
+    else if (tab == Tab::Server && connected) { if (serverQuery.empty()) listServer(serverPath); else server.search(serverQuery, serverIn); }
     touchUp();
 }
 
@@ -304,6 +304,7 @@ void App::connect(const std::string& where, const std::string& with) {
     serverPath.clear();
     serverQuery.clear();
     search.clear();
+    searchIn.clear();
     serverBack.clear();
     if (tab == Tab::Server) items.clear();
     server.configure(address, secret);
@@ -319,12 +320,18 @@ void App::doSearch() {
     setFocus(Field::None);
     while (!search.empty() && search.back() == ' ') search.pop_back();
     if (search.empty()) { listServer(serverPath); return; }
-    server.search(search);
+    server.search(search, searchIn);
+    touchUp();
+}
+void App::filterSearch(const std::string& in) {
+    searchIn = in;
+    if (!search.empty()) doSearch();
     touchUp();
 }
 void App::takeListing(const net::Listing& l) {
     serverPath = l.query.empty() ? l.path : serverPath;
     serverQuery = l.query;
+    serverIn = l.in;
     serverMore = l.next;
     if (tab != Tab::Server) return; // it is asked for again when the list is shown
     if (!l.more) { items.clear(); listScroll = speed = 0; if (tv) listRow = 0; }
@@ -347,7 +354,7 @@ void App::choose(int row) {
     const auto item = items[size_t(row)];
     if (item.more) {
         if (server.listing()) return;
-        if (serverQuery.empty()) server.browse(serverPath, serverMore); else server.search(serverQuery, serverMore);
+        if (serverQuery.empty()) server.browse(serverPath, serverMore); else server.search(serverQuery, serverIn, serverMore);
         touchUp();
         return;
     }

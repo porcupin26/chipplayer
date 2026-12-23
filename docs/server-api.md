@@ -40,7 +40,7 @@ The system is `Android`, `Linux`, `macOS` or `Windows`. Players inside a web pag
 The player asks for this first, to see that it talks to a tune server.
 
 ```json
-{ "api": "chipplayer", "version": 1, "name": "My tunes", "search": true }
+{ "api": "chipplayer", "version": 1, "name": "My tunes", "search": true, "filters": ["title", "author", "format"] }
 ```
 
 | Field | Type | |
@@ -49,6 +49,7 @@ The player asks for this first, to see that it talks to a tune server.
 | `version` | number, required | always `1` |
 | `name` | string | shown above the list |
 | `search` | boolean | `true` when `/v1/search` exists. Without it the player shows no search field. |
+| `filters` | array of strings | What a search can be limited to: any of `title`, `author` and `format`. The player shows a button for each. Leave it out if the server does not know `in`. |
 
 ## `GET /v1/browse`
 
@@ -125,6 +126,7 @@ The player skips entries whose `type` it does not know, and ignores fields it do
 | Parameter | |
 | --- | --- |
 | `q` | what the user typed; the server decides what it matches |
+| `in` | One of the `filters` that `/v1/info` named: look for the words only there. Without it, everywhere. |
 | `cursor` | as in `/v1/browse` |
 
 It answers like `/v1/browse`. Folders are allowed among the results.

@@ -98,6 +98,9 @@ bool readInfo(const std::string& json, ServerInfo& info, std::string& error) {
     if (j["version"].num() != 1) { error = "The server speaks another version of the API"; return false; }
     info.name = core::cleanUtf8(j["name"].text("Tune server"));
     info.search = j["search"].truth();
+    info.filters.clear();
+    for (const char* known : {"title", "author", "format"})
+        for (const auto& f : j["filters"].items) if (f.text() == known) { info.filters.push_back(known); break; }
     return true;
 }
 
@@ -170,21 +173,23 @@ void Server::connect() {
         if (e.error.empty() && readInfo(std::string(r.body.begin(), r.body.end()), e.info, e.error)) e.type = Event::Connected;
     });
 }
-void Server::ask(const std::string& call, const std::string& argument, const std::string& cursor) {
+void Server::ask(const std::string& call, const std::string& argument, const std::string& in, const std::string& cursor) {
     start(list, [=, base = base, token = token](Event& e, const std::atomic<bool>& cancel) {
         const bool search = call == "search";
         auto url = base + "/v1/" + call + (search ? "?q=" : "?path=") + escaped(argument);
+        if (!in.empty()) url += "&in=" + escaped(in);
         if (!cursor.empty()) url += "&cursor=" + escaped(cursor);
         const auto r = load(url, base, token, longestAnswer, cancel);
         e.type = Event::ListFailed;
         e.error = trouble(r);
         (search ? e.listing.query : e.listing.path) = argument;
+        e.listing.in = in;
         e.listing.more = !cursor.empty();
         if (e.error.empty() && readListing(std::string(r.body.begin(), r.body.end()), e.listing, e.error)) e.type = Event::Listed;
     });
 }
-void Server::browse(const std::string& path, const std::string& cursor) { ask("browse", path, cursor); }
-void Server::search(const std::string& query, const std::string& cursor) { ask("search", query, cursor); }
+void Server::browse(const std::string& path, const std::string& cursor) { ask("browse", path, "", cursor); }
+void Server::search(const std::string& query, const std::string& in, const std::string& cursor) { ask("search", query, in, cursor); }
 
 void Server::fetch(const Entry& entry) {
     start(tune, [entry, base = base, token = token](Event& e, const std::atomic<bool>& cancel) {

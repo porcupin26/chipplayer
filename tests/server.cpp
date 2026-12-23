@@ -23,7 +23,8 @@ int main(int argc, char** argv) {
 
     ServerInfo info;
     std::string error;
-    CHECK(readInfo(R"({"api": "chipplayer", "version": 1, "name": "X", "search": true})", info, error) && info.name == "X" && info.search);
+    CHECK(readInfo(R"({"api": "chipplayer", "version": 1, "name": "X", "search": true})", info, error) && info.name == "X" && info.search && info.filters.empty());
+    CHECK(readInfo(R"({"api": "chipplayer", "version": 1, "search": true, "filters": ["format", "mood", 3, "title"]})", info, error) && info.filters == std::vector<std::string>({"title", "format"}));
     CHECK(!readInfo(R"({"api": "chipplayer", "version": 2})", info, error) && !readInfo("<html>", info, error));
     Listing l;
     CHECK(readListing(R"({"path": "", "next": "p2", "later": 1, "entries": [

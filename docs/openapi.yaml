@@ -35,6 +35,7 @@ paths:
       summary: Tunes that match. Only when info says so.
       parameters:
         - { name: q, in: query, required: true, schema: { type: string } }
+        - { name: in, in: query, description: Look only there. One of the filters that info names., schema: { type: string, enum: [title, author, format] } }
         - { $ref: "#/components/parameters/Cursor" }
       responses:
         "200": { $ref: "#/components/responses/Listing" }
@@ -60,6 +61,7 @@ components:
         version: { type: integer, enum: [1] }
         name: { type: string }
         search: { type: boolean, default: false }
+        filters: { type: array, description: What a search can be limited to, items: { type: string, enum: [title, author, format] } }
     Listing:
       type: object
       required: [entries]

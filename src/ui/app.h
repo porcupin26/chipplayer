@@ -130,6 +130,7 @@ private:
     double rowHeight = 19, listHeight = 0;
     Field focus = Field::None;
     std::string address, search;
+    std::string searchIn, serverIn;             // the filter chosen, and the one of the answer on show; empty for all
     bool fresh = false;                         // typing replaces the text
     std::string message;
     double messageUntil = 0;
@@ -156,6 +157,7 @@ private:
     void listBundle(const std::string&);
     void listServer(const std::string& path);
     void doSearch();
+    void filterSearch(const std::string& in);
     void takeListing(const net::Listing&);
     void playItem(int index);
     void step(int by);

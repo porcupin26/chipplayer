@@ -102,12 +102,20 @@ void App::drawList(Canvas& c, Rect in) {
         y += 20;
     } else {
         if (info.search) {
-            y = drawField(c, {x, y, w - 76, h}, Field::Search, "Search");
+            y = drawField(c, {x, y, w - 76, h}, Field::Search, searchIn == "title" ? "Search titles" : searchIn == "author" ? "Search composers" : searchIn == "format" ? "SID, NSF, Amiga..." : "Search");
             screenButton(c, {x + w - 70, y - h, 70, h}, serverQuery.empty() || focus == Field::Search ? "FIND" : "CLEAR", [this] {
                 if (!serverQuery.empty() && focus != Field::Search) search.clear();
                 doSearch();
             });
             y += 5;
+            if (!info.filters.empty()) {
+                std::vector<std::pair<std::string, const char*>> all{{"", "ALL"}};
+                for (const auto& f : info.filters) all.push_back({f, f == "title" ? "TITLE" : f == "author" ? "COMPOSER" : "FORMAT"});
+                const double each = (w + 4) / double(all.size());
+                for (size_t i = 0; i < all.size(); ++i)
+                    screenButton(c, {x + double(i) * each, y, each - 4, h}, all[i].second, [this, in = all[i].first] { filterSearch(in); }, searchIn == all[i].first);
+                y += h + 5;
+            }
         }
         const std::string place = !serverQuery.empty() ? "Found: " + serverQuery : info.name + (serverPath.empty() ? "" : ": " + serverPath);
         c.text({x, y, w - 60, 17}, place, 12, t.text, Font::Mono);
