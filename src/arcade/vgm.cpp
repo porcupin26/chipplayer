@@ -72,8 +72,10 @@ std::string readVgm(const std::vector<uint8_t>& d, Recording& r) {
     const uint32_t version = in.u32(8);
     const size_t start = version >= 0x150 && in.u32(0x34) ? size_t(in.u32(0x34)) + 0x34 : 0x40;
     if (start < 0x38 || start >= d.size()) return "The VGM file is broken.";
+    // What follows the header proper may stand before the data, and is not made of clocks.
+    const size_t more = version >= 0x170 && start >= 0xc0 && in.u32(0xbc) ? size_t(in.u32(0xbc)) + 0xbc : start, headerEnd = std::min(start, more);
     const auto clock = [&](int at) -> uint32_t { // the header was shorter in older versions
-        if (size_t(at) + 4 > start || (version < 0x151 && at >= 0x38) || (version < 0x110 && at >= 0x2c)) return 0;
+        if (size_t(at) + 4 > headerEnd || (version < 0x161 && at >= 0x80) || (version < 0x171 && at >= 0xb8) || (version < 0x151 && at >= 0x38) || (version < 0x110 && at >= 0x2c)) return 0;
         return in.u32(size_t(at));
     };
     const uint32_t opm = version < 0x110 ? in.u32(0x10) : clock(0x30); // the oldest files used the YM2413's place
