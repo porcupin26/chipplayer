@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A car's display with waveforms. ic_screen.png is the same picture, for lists that cannot draw this one. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <path android:pathData="M31,35H77A5,5 0 0 1 82,40V67A5,5 0 0 1 77,72H31A5,5 0 0 1 26,67V40A5,5 0 0 1 31,35Z" android:fillColor="#1B1548" android:strokeColor="#FFF4E0" android:strokeWidth="2.6" android:strokeLineCap="round" android:strokeLineJoin="round" />
+    <path android:pathData="M31,49.5V41.5H38V49.5H45V41.5H52V49.5H59V41.5H66V49.5H73V41.5H77" android:strokeColor="#FF5A48" android:strokeWidth="2.8" android:strokeLineCap="round" android:strokeLineJoin="round" />
+    <path android:pathData="M31,65.5L38.6,57.5L46.2,65.5L53.8,57.5L61.4,65.5L69,57.5L77,65.5" android:strokeColor="#5FD068" android:strokeWidth="2.8" android:strokeLineCap="round" android:strokeLineJoin="round" />
+</vector>

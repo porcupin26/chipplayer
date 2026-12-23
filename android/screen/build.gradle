@@ -2,6 +2,7 @@ plugins { id 'com.android.application' }
 
 // ChipPlayer Screen: a place for ChipPlayer's picture on the display of a parked car. It has no code of the player itself.
 def number = (file('../../CMakeLists.txt').text =~ /project\(ChipPlayer VERSION (\d+)\.(\d+)\.(\d+)/)[0]
+def revision = 1 // raise it to publish this app alone, 0 again with the player's next version
 def key = System.getenv('CHIPPLAYER_KEYSTORE')
 
 android {
@@ -11,10 +12,10 @@ android {
         applicationId = 'io.github.porcupin26.chipplayer.screen'
         minSdk 35 // Android Auto shows no apps while parked before that
         targetSdk 36
-        versionCode number[1].toInteger() * 10000 + number[2].toInteger() * 100 + number[3].toInteger()
-        versionName "${number[1]}.${number[2]}.${number[3]}"
+        versionCode((number[1].toInteger() * 10000 + number[2].toInteger() * 100 + number[3].toInteger()) * 10 + revision)
+        versionName "${number[1]}.${number[2]}.${number[3]}" + (revision ? ".$revision" : '')
     }
-    sourceSets.main.res.srcDirs = ['../app/src/main/res'] // the same icon and colours
+    sourceSets.main.res.srcDirs = ['src/main/res', '../app/src/main/res'] // the player's colours, an icon of its own
     signingConfigs {
         if (key) release {
             storeFile file(key)
