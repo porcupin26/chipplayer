@@ -2,6 +2,7 @@
 #pragma once
 #include <array>
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -12,7 +13,7 @@ constexpr double tickRate = 44100 * fineness; // sixteen parts of VGM's own unit
 
 enum class Kind : uint8_t { Ym2151, SegaPcm, Upd7759, Okim6258, Okim6295, K054539, C140, C219, K053260, Ga20,
     Ym2612, Sn76489, Nes, HuC6280, GameBoy, Ym2610, Ym2203, Ym2608, Ay8910, Ym3812, Ym3526, Y8950, Ymf262, Ym2413, K051649,
-    QSound, C352, Rf5c68, Rf5c164, Ymz280b, Ymf271, MultiPcm, X1010, Vsu, Saa1099, Es5503, Pokey, Pwm, AtariSt, Dac, Beeper };
+    QSound, C352, Rf5c68, Rf5c164, Ymz280b, Ymf271, MultiPcm, X1010, Vsu, Saa1099, Es5503, Pokey, Pwm, AtariSt, Dac, Beeper, SnesDsp };
 constexpr bool isRow(Kind k) { return k == Kind::Dac || k == Kind::Beeper; } // of numbers, 16 bits each, that a stream brings
 
 struct Write {
@@ -27,6 +28,8 @@ struct Memory { uint8_t bank; uint32_t size, start; std::vector<uint8_t> data; }
 // A row of bytes that goes to one register at a steady rate, as samples do that a processor feeds to a chip
 struct Stream { uint8_t id; uint32_t from, count, step; bool backward, loop, stop; double rate; uint16_t reg; uint8_t bank; };
 
+struct Moments;                         // states of a whole machine: see snes.h
+
 struct Part { // one chip
     Kind kind;
     double clock = 0;
@@ -36,6 +39,7 @@ struct Part { // one chip
     std::vector<Write> writes;          // in the order of time, with the loop played twice and once more for the fade
     std::vector<Memory> memory;
     std::vector<Stream> streams;
+    std::shared_ptr<const Moments> moments; // for a chip that cannot be told apart from its machine, which then runs along
 };
 
 struct Recording {

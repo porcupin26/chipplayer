@@ -15,6 +15,8 @@ public:
     virtual void mute(uint32_t voices) = 0; // counted as in voices.h
     virtual int mustRun(uint16_t, uint16_t) { return 0; } // samples before this write, or an earlier one is lost
     virtual double fallen(int /*voice*/, int /*operator*/) const { return -1; } // decibels, of an FM envelope alone
+    virtual void at(double /*seconds*/) {} // a machine that runs along goes there
+    virtual void follow(const Part&) {} // the same recording, only longer
     double rate = 0;                    // may change while it plays
 };
 }

@@ -15,6 +15,7 @@
 | The Atari ST of [AtariAudio](https://github.com/arnaud-carre/AtariAudio), with the 68000 of Musashi | git c05942f, only the machine, modified | MIT | Running SNDH tunes |
 | [ASAP](https://asap.sourceforge.net) | git 466f966, modified | GPL-2.0-or-later | Running SAP tunes and those of Atari trackers |
 | Players from [ayfly](https://github.com/l29ah/ayfly) | git c1ff6d5, only the trackers' players, modified | GPL-2.0-or-later | Tunes of the ZX Spectrum's trackers |
+| The Super Nintendo's sound processor from [Game Music Emu](https://github.com/libgme/game-music-emu) | git 579fc3b, only that, modified | LGPL-2.1-or-later | SPC tunes |
 | miniz, minimp3, stb_vorbis | as in OpenMPT | MIT, CC0, MIT or public domain | Compressed samples in modules |
 | [stb_truetype](https://github.com/nothings/stb) | 1.28 | MIT or public domain | Text |
 | [DejaVu fonts](https://dejavu-fonts.github.io) | subsets | Bitstream Vera licence | Text |

@@ -1,4 +1,5 @@
 #include "arcade/chips.h"
+#include "arcade/snes.h"
 #include "mame-chips/qsound.h"
 #include "ymfm/ymfm_opl.h"
 #include "ymfm/ymfm_opm.h"
@@ -482,6 +483,7 @@ std::unique_ptr<Chip> Chip::of(const Part& p) {
     case Kind::Y8950: return std::make_unique<Yamaha<ymfm::y8950>>(p);
     case Kind::Ymf262: return std::make_unique<Yamaha<ymfm::ymf262>>(p);
     case Kind::Ym2413: if (p.how[0]) return std::make_unique<Yamaha<ymfm::ds1001>>(p); return std::make_unique<Yamaha<ymfm::ym2413>>(p);
+    case Kind::SnesDsp: return snesChip(p);
     case Kind::Dac: case Kind::Beeper: return std::make_unique<Dac>(p);
     case Kind::AtariSt: case Kind::Ay8910: return std::make_unique<Ay>(p);
     case Kind::Nes: return std::make_unique<Nes>(p);

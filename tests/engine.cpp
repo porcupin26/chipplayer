@@ -230,8 +230,24 @@ int main() {
         if (const auto s = p.current()) CHECK(s->format == "AY-3-8910" && std::abs(s->length - 64 * 2 / 50. - player::fadeSeconds) < .01 && std::abs(s->channels[0].notes[0].pitch - 69) < .1 && s->channels[1].notes.empty() && near(hear(0), 440));
         CHECK(load(p, source("test.psg", tunes::psg())));
         if (const auto s = p.current()) CHECK(s->ended && std::abs(s->length - 2.02) < .01 && near(hear(0), 440));
+        // The Super Nintendo, whose machine runs along
+        for (int c = 0; c < 8; ++c) p.mute(c, false);
+        CHECK(load(p, source("test.spc", tunes::spc())));
+        if (const auto s = p.current()) {
+            CHECK(s->title == "Test tone" && s->author == "Somebody" && s->released == "A game" && s->format == "S-DSP, Super Nintendo" && s->ended && std::abs(s->length - 2) < .01);
+            CHECK(s->channels.size() == 8 && s->channels[0].notes.size() == 1 && s->channels[2].notes.empty());
+            CHECK(std::abs(s->channels[0].notes[0].pitch - 69) < .2 && std::abs(s->channels[1].notes[0].pitch - 81) < .2 && near(hear(0), 440) && near(hear(1), 880));
+            p.mute(1, true);
+            p.seek(.5);
+            play(p, .1);
+            const auto v = play(p, .3);
+            double right = 0;
+            for (size_t i = 1; i < v.size(); i += 2) right = std::max(right, double(std::abs(v[i])));
+            CHECK(right < 1e-3 && loudness(v) > .01);
+            p.mute(1, false);
+        }
         uint32_t seed = 9;
-        for (const auto& [name, whole] : {std::pair{"a.ym", tunes::ym()}, {"a.ym", tunes::lha(tunes::ym())}, {"a.sndh", tunes::sndh()}, {"a.sndh", tunes::ice(tunes::sndh())}, {"a.sap", tunes::sap()}, {"a.ay", tunes::ay()}, {"a.stc", tunes::stc()}, {"a.psg", tunes::psg()}})
+        for (const auto& [name, whole] : {std::pair{"a.ym", tunes::ym()}, {"a.ym", tunes::lha(tunes::ym())}, {"a.sndh", tunes::sndh()}, {"a.sndh", tunes::ice(tunes::sndh())}, {"a.sap", tunes::sap()}, {"a.ay", tunes::ay()}, {"a.stc", tunes::stc()}, {"a.psg", tunes::psg()}, {"a.spc", tunes::spc()}})
             for (int i = 0; i < 60; ++i) {
                 auto m = whole;
                 for (int k = 0; k < 4; ++k) { seed = seed * 1664525 + 1013904223; m[(seed >> 8) % m.size()] = uint8_t(seed >> 4); }

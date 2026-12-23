@@ -888,6 +888,40 @@ private:
     std::array<uint8_t, 16> r{};
 };
 
+// The Super Nintendo's. Beside its registers, whoever runs the machine tells what cannot be seen there: see snes.cpp.
+class SnesVoices final : public Reader {
+public:
+    int count() const override { return 8; }
+    void write(uint16_t reg, uint16_t v) override {
+        if (reg < 128) r[reg] = uint8_t(v);
+        else if (reg < 0x88) root[reg & 7] = v;
+        else if (reg >= 0x90 && reg < 0x98) level[reg & 7] = uint8_t(v);
+        else if (reg == 0xa0) for (int i = 0; i < 8; ++i) if (v >> i & 1) strike(i);
+    }
+    void load(const Memory& m) override { if (m.bank < 8 && m.data.size() == 32) std::copy(m.data.begin(), m.data.end(), wave[m.bank].begin()); }
+    Voice voice(int i) const override {
+        const auto v = size_t(i), at = v * 16;
+        const int left = std::abs(int(int8_t(r[at]))), right = std::abs(int(int8_t(r[at + 1]))), pitch = (r[at + 2] | r[at + 3] << 8) & 0x3fff;
+        Voice o;
+        o.name = "DSP"; o.number = uint8_t(i + 1);
+        o.shape = r[0x3d] >> i & 1 ? Voice::Noise : root[v] ? Voice::Wave : Voice::Sample;
+        o.left = left * 3 >= right; o.right = right * 3 >= left;
+        const double heard = level[v] / 127. * std::max(left, right) / 127.;
+        o.level = heard > 0 ? loud(-20 * std::log10(heard)) : 0;
+        o.on = o.level > .12f && pitch;
+        if (!o.on) o.level = 0;
+        o.wave = wave[v];
+        const double speed = std::max(1, pitch) / 4096.;
+        o.pitch = float(o.shape == Voice::Noise ? 60 + (r[0x6c] & 31) : root[v] ? root[v] / 100. - 100 + 12 * std::log2(speed) : 60 + 12 * std::log2(speed));
+        return o;
+    }
+private:
+    std::array<uint8_t, 128> r{};
+    std::array<uint16_t, 8> root{};     // hundredths of a note, with 100 notes added; 0 when it has no pitch
+    std::array<uint8_t, 8> level{};
+    std::array<std::array<uint8_t, 32>, 8> wave{};
+};
+
 // A chip that plays samples, shown as one voice: see hits.h
 class Whole final : public Reader {
 public:
@@ -925,6 +959,7 @@ std::unique_ptr<Reader> Reader::of(const Recording&, const Part& p) {
     case Kind::MultiPcm: return std::make_unique<MultiPcmVoices>(p.clock);
     case Kind::Es5503: return std::make_unique<EnsoniqVoices>(p.clock);
     case Kind::Ymf271: return std::make_unique<OpxVoices>(p.clock);
+    case Kind::SnesDsp: return std::make_unique<SnesVoices>();
     case Kind::Pokey: return std::make_unique<PokeyVoices>(p.clock);
     default: return std::make_unique<Whole>(p.kind);
     }

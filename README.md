@@ -16,6 +16,7 @@ A player for the music of the Commodore 64, the Amiga, arcade machines and conso
   - samples: QSound, C352, C140, C219, Sega PCM, MultiPCM, RF5C68 and RF5C164, PWM, OKI M6258 and M6295, uPD7759, YMZ280B, K053260, K054539, X1-010, GA20 and ES5503
 
   Other chips in a file stay silent; **INFO** names them. So do the drums inside the YM2608, whose samples belong to Yamaha, and the sound chip of the Famicom's disk system. QSound plays in ordinary stereo, without the filters that move a sound around the head: their tables belong to Capcom.
+- **Super Nintendo:** `.spc` files. The sound processor runs along while the tune plays, with echo and all.
 - **Atari ST:** `.sndh` programs, which run on an emulated ST, with their SID voices, sync-buzzer and samples, also on the STE's sound channel; and `.ym` files.
 - **Atari 8-bit:** `.sap` programs for one or two Pokeys, and the files of its trackers (`.rmt`, `.tmc`, `.tm2`, `.cmc`, `.mpt`, `.dlt` and others).
 - **ZX Spectrum and Amstrad CPC:** `.ay` programs for the sound chip and for the beeper, the files of the trackers (`.pt1`, `.pt2`, `.pt3`, `.stc`, `.stp`, `.asc`, `.sqt`, `.psc`), also for two sound chips, and `.vtx` and `.psg` files.
@@ -129,7 +130,7 @@ tizen package -t wgt -s ChipPlayer -o "$PWD/dist" -- "$PWD/dist/tizen"
 
 Add `-DCHIPPLAYER_BUNDLE_TUNES=OFF` to leave out the bundled tunes.
 
-GitHub Actions builds all but the TV app on every push, and publishes a release for every tag such as `v0.7.0`. The version is in `CMakeLists.txt`.
+GitHub Actions builds all but the TV app on every push, and publishes a release for every tag such as `v0.8.0`. The version is in `CMakeLists.txt`.
 
 ### Website
 

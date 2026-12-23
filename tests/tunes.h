@@ -276,4 +276,26 @@ inline std::vector<uint8_t> psg() {
     v.insert(v.end(), {255, 0, 0xfc, 1, 0, 7, 0x3e, 8, 15, 0xfe, 25, 0xfd});
     return v;
 }
+
+// The Super Nintendo: a square wave with A4 on the left and A5 on the right, for two seconds. The program does nothing.
+inline std::vector<uint8_t> spc() {
+    std::vector<uint8_t> v(0x10200, 0);
+    const auto text = [&](size_t at, const char* t) { while (*t) v[at++] = uint8_t(*t++); };
+    text(0, "SNES-SPC700 Sound File Data v0.30\x1a\x1a\x1a");
+    text(0x2e, "Test tone"); text(0x4e, "A game"); text(0xa9, "2"); text(0xac, "0"); text(0xb1, "Somebody");
+    v[0x26] = 2;                                              // at 0200
+    v[0x2b] = 0xef;
+    uint8_t *ram = &v[0x100], *dsp = &v[0x10100];
+    ram[0x200] = 0x2f; ram[0x201] = 0xfe;                     // BRA to itself
+    ram[0x301] = ram[0x303] = 4;                              // the list of samples at 0300: one, at 0400
+    ram[0x400] = 0xb3;
+    for (int i = 1; i < 5; ++i) { ram[0x400 + i] = 0x66; ram[0x404 + i] = 0xaa; }
+    for (int voice : {0, 1}) {
+        uint8_t* r = dsp + 16 * voice;
+        const int pitch = voice ? 1802 : 901;                 // 16 samples to a wave
+        r[voice] = 100; r[2] = uint8_t(pitch); r[3] = uint8_t(pitch >> 8); r[5] = 0; r[7] = 0x7f;
+    }
+    dsp[0x0c] = dsp[0x1c] = 100; dsp[0x4c] = 3; dsp[0x5d] = 3; dsp[0x6c] = 0x20;
+    return v;
+}
 }

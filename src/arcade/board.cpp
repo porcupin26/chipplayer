@@ -48,6 +48,7 @@ public:
         }
         for (size_t k = 0; k < 8; ++k) if (last[k].value & 0xf8) chip->write(last[k].reg, last[k].value);
         now = from;
+        chip->at(from / tickRate);
         for (auto& s : running) s.catchUp(now);
         while (now < tick) advance();
         loud = 0;
@@ -58,6 +59,7 @@ public:
         for (auto& s : running) if (s.of) s.of = &p.streams[size_t(s.of - part->streams.data())];
         tune = &r;
         part = &p;
+        chip->follow(p);
     }
 
     void render(float* left, float* right, int count, double rate) {
