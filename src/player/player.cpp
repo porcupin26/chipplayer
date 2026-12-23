@@ -160,7 +160,7 @@ void Player::restart(double seconds) {
 void Player::mute(int channel, bool on) {
     std::lock_guard<std::mutex> guard(lock);
     silent[size_t(channel)] = on;
-    if (channel < ar::maxOpms * ar::opmVoices) board.mute(channel, on);
+    board.mute(channel, on);
     if (!now) return;
     if (now->machine == Machine::C64) { if (channel < 9) sidChannel(channel / 3, channel % 3); }
     else if (now->machine == Machine::Amiga) paulaPlace(channel);
@@ -462,7 +462,9 @@ void Player::view(View& v) const {
     } else if (now && now->machine == Machine::Arcade) {
         v.fmVibrato = board.vibrato();
         v.fmTremolo = board.tremolo();
-        for (int c = 0; c < now->arcade.opms; ++c) {
+        const int opms = now->arcade.opms();
+        for (size_t p = size_t(opms); p < now->arcade.parts.size() && p - size_t(opms) < v.chips.size(); ++p) v.chips[p - size_t(opms)] = board.loudness(int(p));
+        for (int c = 0; c < std::min(opms, ar::maxOpms); ++c) {
             auto& f = v.fm[size_t(c)];
             f.regs = board.registers(c);
             for (int i = 0; i < ar::opmVoices; ++i) {

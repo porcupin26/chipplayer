@@ -125,6 +125,14 @@ add_library(ymfm STATIC third_party/ymfm/ymfm_opm.cpp)
 target_include_directories(ymfm SYSTEM PUBLIC third_party)
 target_compile_options(ymfm PRIVATE -w)
 
+# --- MAME: chips that play samples ----------------------------------------------------------------------
+file(GLOB mame_sources CONFIGURE_DEPENDS third_party/mame-chips/emu/cores/*.c)
+add_library(mame STATIC ${mame_sources})
+target_compile_options(mame PRIVATE -w)
+if(NOT WIN32)
+  target_link_libraries(mame PUBLIC m)
+endif()
+
 # --- The bundled tunes: see tunes/README.md ----------------------------------------------------------
 if(CHIPPLAYER_BUNDLE_TUNES)
   set(bundle_what "-DFILES=index.tsv" "-DFOLDERS=c64 amiga")
@@ -147,7 +155,7 @@ add_custom_command(OUTPUT "${font_data}"
   VERBATIM)
 add_library(core STATIC
   src/core/files.cpp src/core/json.cpp
-  src/sid/chip.cpp src/sid/tune.cpp src/arcade/vgm.cpp src/arcade/opm.cpp
+  src/sid/chip.cpp src/sid/tune.cpp src/arcade/vgm.cpp src/arcade/board.cpp src/arcade/hits.cpp
   src/amiga/chip.cpp src/amiga/modulefile.cpp src/amiga/amiga.cpp src/amiga/tracker.cpp src/amiga/hively.cpp src/amiga/slots.cpp
   src/amiga/samplefile.cpp src/amiga/module.cpp "${players}"
   src/player/song.cpp src/player/player.cpp src/player/bundle.cpp "${bundle}"
@@ -157,7 +165,7 @@ target_include_directories(core PUBLIC src)
 target_include_directories(core SYSTEM PRIVATE third_party/stb)
 target_compile_definitions(core PUBLIC CHIPPLAYER_VERSION="${PROJECT_VERSION}")
 target_compile_options(core PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-Wall -Wextra>)
-target_link_libraries(core PUBLIC ymfm residfp sidplayfp uade xmp mpt hively Threads::Threads)
+target_link_libraries(core PUBLIC ymfm mame residfp sidplayfp uade xmp mpt hively Threads::Threads)
 if(WIN32)
   target_sources(core PRIVATE src/net/http_windows.cpp)
   target_compile_definitions(core PUBLIC UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)

@@ -1,7 +1,7 @@
 // A tune of either machine, run ahead of time: what it writes to its sound chip, and the notes that come out of it.
 #pragma once
 #include "amiga/module.h"
-#include "arcade/opm.h"
+#include "arcade/board.h"
 #include "core/progress.h"
 #include "sid/tune.h"
 #include <filesystem>

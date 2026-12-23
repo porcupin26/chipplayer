@@ -23,6 +23,12 @@ void meter(Canvas& c, Rect r, double level, Color groove, Color color) {
 }
 }
 
+// The channels after the YM2151s' voices are whole chips that play samples.
+int App::fmVoices() const { return shown ? shown->arcade.opms() * ar::opmVoices : 0; }
+const ar::Part* App::samplesOf(int channel) const {
+    const int n = channel - fmVoices() + (shown ? shown->arcade.opms() : 0);
+    return arcade() && channel >= fmVoices() && n < int(shown->arcade.parts.size()) ? &shown->arcade.parts[size_t(n)] : nullptr;
+}
 int App::fmChip(int i) const { return std::clamp(i / ar::opmVoices, 0, ar::maxOpms - 1); }
 
 void App::joystick(Canvas& c, double x, double y, double size) {
@@ -146,27 +152,38 @@ void App::drawFmChip(Canvas& c, bool live) {
     const Rect a = chipArea;
     const bool wide = shape == Shape::Wide;
     const auto& g = view.fm[0].regs;
-    const Rect levels = wide ? Rect{a.x + 640, a.y + 36, a.w - 650, 8} : Rect{a.right() - 130, a.y + 54, 120, 6};
+    const Rect levels = wide ? Rect{a.x + 640, a.y + 54, a.w - 650, 8} : Rect{a.right() - 130, a.y + 54, 120, 6};
     if (!live) {
         panel(c, a, "SOUND CHIP", gold);
         if (!wide) return;
         const Rect chip{a.x + 14, a.y + 26, 130, 46};
+        const int others = channels() - fmVoices();
         for (int i = 0; i < 12; ++i) {
             const double x = chip.x + 6 + (chip.w - 16) * i / 11;
             c.gradient({x, chip.y, 4, 6}, 0xd8d8d0, 0x84847c);
             c.gradient({x, chip.bottom() - 6, 4, 6}, 0x84847c, 0xd8d8d0);
         }
         c.gradient({chip.x, chip.y + 5, chip.w, chip.h - 10}, 0x3c3c40, 0x1c1c20, 2);
-        c.text({chip.x + 10, chip.y + 7, 110, 15}, "YAMAHA", 9.5, 0x909098, Font::Bold);
-        c.text({chip.x + 10, chip.y + 20, 110, 15}, "YM2151", 13, 0xe0e0e4, Font::Mono);
+        c.text({chip.x + 10, chip.y + 7, 110, 15}, fmVoices() ? "YAMAHA" : "SAMPLES", 9.5, 0x909098, Font::Bold);
+        c.text({chip.x + 10, chip.y + 20, 110, 15}, fmVoices() ? "YM2151" : ar::nameOf(shown->arcade.parts[0].kind), 13, 0xe0e0e4, Font::Mono);
+        if (fmVoices() == ar::opmVoices) for (int i = 0; i < std::min(others, 4); ++i) { // beside the eight voices there is no other room for them
+            const int channel = fmVoices() + i;
+            const Rect b{levels.x + i % 2 * (levels.w / 2 + 3), a.y + 8 + i / 2 * 21., levels.w / 2 - 3, 18};
+            button(c, b, "", [this, channel] { player.mute(channel, !player.muted(channel)); }, false);
+            c.text({b.x + 7, b.y, b.w - 14, b.h}, samplesOf(channel) ? ar::nameOf(samplesOf(channel)->kind) : "", 11, player.muted(channel) ? Color(t.dim) : Color(t.voice[i % 4]), Font::Bold);
+        }
         if (shown) {
             char text[64];
-            std::snprintf(text, sizeof text, "%s%.2f MHz", shown->arcade.opms > 1 ? "two, " : "", shown->arcade.clock / 1e6);
+            std::snprintf(text, sizeof text, "%s%.2f MHz", shown->arcade.opms() > 1 ? "two, " : "", shown->arcade.parts[0].clock / 1e6);
             c.text({a.x + 158, a.y + 26, 150, 16}, text, 12, t.cream);
             c.text({a.x + 158, a.y + 46, 190, 16}, shown->arcade.system, 12, t.muted);
         }
-        c.text({levels.x, a.y + 16, 80, 14}, "LEVEL", 10.5, t.muted, Font::Bold);
+        if (!others || fmVoices() != ar::opmVoices) c.text({levels.x, a.y + 34, 80, 14}, "LEVEL", 10.5, t.muted, Font::Bold);
         return;
+    }
+    if (wide && fmVoices() == ar::opmVoices) for (int i = 0; i < std::min(channels() - fmVoices(), 4); ++i) {
+        const Rect b{levels.x + i % 2 * (levels.w / 2 + 3), a.y + 8 + i / 2 * 21., levels.w / 2 - 3, 18};
+        meter(c, {b.x + b.w * .5, b.y + 7, b.w * .5 - 8, 5}, view.chips[size_t(i)], t.groove, t.voice[i % 4]);
     }
     const double x = wide ? a.x + 390 : a.x + 40, y = wide ? a.y + 48 : a.y + 50, radius = wide ? 15 : 10, step = wide ? 62 : 56;
     knob(c, x, y, radius, g[0x18] / 255., 0, gold, "LFO", std::to_string(g[0x18]));

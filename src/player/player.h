@@ -49,6 +49,7 @@ struct View {
     bool led = false, is8580 = false;
     struct Fm { std::array<uint8_t, 256> regs{}; std::array<std::array<float, ar::operators>, ar::opmVoices> level{}; std::array<bool, ar::opmVoices> key{}; };
     std::array<Fm, ar::maxOpms> fm{};
+    std::array<float, 16> chips{};      // how loud each of the arcade's other chips is
     int fmVibrato = 0, fmTremolo = 0;   // depths of the first chip's slow oscillator; both are written to one register
     bool stereo = false;                // the two traces differ
     float peak[2]{};

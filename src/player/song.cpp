@@ -1,5 +1,6 @@
 #include "player/song.h"
 #include "amiga/tracker.h"
+#include "arcade/hits.h"
 #include "core/files.h"
 #include <algorithm>
 #include <cmath>
@@ -96,21 +97,18 @@ void paulaNotes(Song& s) {
 }
 
 // From the registers alone: how the envelopes run decides when a note can no longer be heard.
-void opmNotes(Song& s) {
-    const auto& t = s.arcade;
-    s.channels.resize(size_t(t.opms * ar::opmVoices));
+void opmNotes(Song& s, const ar::Part& t, size_t first) {
     std::vector<Roll> rolls;
-    for (auto& c : s.channels) rolls.emplace_back(c);
+    for (size_t v = 0; v < ar::opmVoices; ++v) rolls.emplace_back(s.channels[first + v]);
     struct Voice { bool on = false, struck = false; double fall[ar::operators] = {}; }; // of the envelope, in steps of 3/32 dB
-    std::vector<Voice> voices(s.channels.size());
-    std::array<std::array<uint8_t, 256>, ar::maxOpms> regs{};
+    std::vector<Voice> voices(ar::opmVoices);
+    std::array<uint8_t, 256> r{};
     const double perSecond = t.clock / 64 / 3; // steps of the envelope generator
     double now = 0;
     const auto show = [&](double at) {
         for (size_t v = 0; v < voices.size(); ++v) {
             auto& voice = voices[v];
-            const auto& r = regs[v / ar::opmVoices];
-            const int n = int(v % ar::opmVoices);
+            const int n = int(v);
             int least = 1024;
             for (int op = 0; op < ar::operators; ++op) {
                 if (!ar::isCarrier(r[size_t(0x20 + n)] & 7, op)) continue;
@@ -136,10 +134,9 @@ void opmNotes(Song& s) {
         while (at - now > .05) show(now + .02); // so that a long note fades while nothing is written
         for (; i < t.writes.size() && t.writes[i].time / ar::tickRate < at + finest; ++i) {
             const auto& w = t.writes[i];
-            if (w.chip >= t.opms) continue;
-            regs[w.chip][w.reg] = w.value;
+            r[w.reg & 255] = w.value;
             if (w.reg != 8) continue;
-            auto& v = voices[size_t(w.chip * ar::opmVoices + (w.value & 7))];
+            auto& v = voices[size_t(w.value & 7)];
             const bool on = w.value & 0x78;
             if (on && !v.on) { v.struck = true; std::fill(std::begin(v.fall), std::end(v.fall), 0.); }
             v.on = on;
@@ -147,8 +144,24 @@ void opmNotes(Song& s) {
         if (at > now) gaps.push_back(at - now);
         show(at);
     }
-    for (auto& r : rolls) r.close(t.end / ar::tickRate);
-    if (!gaps.empty()) { std::nth_element(gaps.begin(), gaps.begin() + std::ptrdiff_t(gaps.size() / 2), gaps.end()); s.rate = 1 / gaps[gaps.size() / 2]; }
+    for (auto& o : rolls) o.close(s.arcade.end / ar::tickRate);
+    if (!first && !gaps.empty()) { std::nth_element(gaps.begin(), gaps.begin() + std::ptrdiff_t(gaps.size() / 2), gaps.end()); s.rate = 1 / gaps[gaps.size() / 2]; }
+}
+
+void arcadeNotes(Song& s) {
+    const auto& t = s.arcade;
+    s.channels.resize(size_t(t.opms() * ar::opmVoices) + t.parts.size() - size_t(t.opms()));
+    size_t at = 0;
+    for (const auto& p : t.parts) {
+        if (p.kind == ar::Kind::Ym2151) { opmNotes(s, p, at); at += ar::opmVoices; continue; }
+        auto& c = s.channels[at++];
+        for (const auto& h : ar::hitsOf(t, p)) {
+            c.notes.push_back({float(h.start / ar::tickRate), float(h.end / ar::tickRate), h.pitch, .8f, false});
+            c.low = std::min(c.low, h.pitch);
+            c.high = std::max(c.high, h.pitch);
+            c.longest = std::max(c.longest, c.notes.back().end - c.notes.back().start);
+        }
+    }
 }
 
 bool looksLikeSid(const Source& f) {
@@ -200,7 +213,12 @@ std::string loadSong(const Source& from, const LoadOptions& o, Song& s, core::Pr
         s.title = !from.title.empty() ? from.title : core::cleanUtf8(t.title.empty() ? core::plainName(from.name).first : t.title);
         s.author = !from.author.empty() ? from.author : core::cleanUtf8(t.author);
         s.released = core::cleanUtf8(t.game + (t.date.empty() || t.game.empty() ? "" : ", ") + t.date);
-        s.format = (t.opms > 1 ? "2 x YM2151" : "YM2151") + (t.system.empty() ? "" : ", " + core::cleanUtf8(t.system));
+        s.format.clear();
+        for (size_t i = 0; i < t.parts.size(); ++i) {
+            if (i && t.parts[i].kind == t.parts[i - 1].kind) { s.format += " x 2"; continue; }
+            s.format += (i ? ", " : "") + std::string(ar::nameOf(t.parts[i].kind));
+        }
+        if (!t.system.empty()) s.format += ", " + core::cleanUtf8(t.system);
         if (!t.silent.empty()) {
             s.remark = "stays silent: ";
             for (size_t i = 0; i < t.silent.size(); ++i) s.remark += (i ? ", " : "") + t.silent[i];
@@ -210,7 +228,7 @@ std::string loadSong(const Source& from, const LoadOptions& o, Song& s, core::Pr
         s.ended = !t.loops;
         s.complete = true;
         s.length = t.length / ar::tickRate + (t.loops ? fadeSeconds : 0);
-        opmNotes(s);
+        arcadeNotes(s);
         return {};
     }
 

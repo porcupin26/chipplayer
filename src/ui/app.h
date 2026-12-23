@@ -189,6 +189,8 @@ private:
     void drawPaulaVoice(Canvas&, Rect, int channel, bool live);
     void drawSmallVoice(Canvas&, Rect, int channel, bool live);
     int fmChip(int channel) const;
+    int fmVoices() const;
+    const ar::Part* samplesOf(int channel) const;
     void drawFmVoice(Canvas&, Rect, int channel, bool live);
     void drawFmWave(Canvas&, Rect, int channel);
     void drawAlgorithm(Canvas&, Rect, int channel);
