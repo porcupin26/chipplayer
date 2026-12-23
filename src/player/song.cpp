@@ -97,71 +97,79 @@ void paulaNotes(Song& s) {
 }
 
 // From the registers alone: how the envelopes run decides when a note can no longer be heard.
-void opmNotes(Song& s, const ar::Part& t, size_t first) {
+void chipNotes(Song& s, const ar::Part& p, size_t first, std::vector<double>& gaps) {
+    const auto reader = ar::Reader::of(s.arcade, p);
+    const auto count = size_t(reader->count());
     std::vector<Roll> rolls;
-    for (size_t v = 0; v < ar::opmVoices; ++v) rolls.emplace_back(s.channels[first + v]);
-    struct Voice { bool on = false, struck = false; double fall[ar::operators] = {}; }; // of the envelope, in steps of 3/32 dB
-    std::vector<Voice> voices(ar::opmVoices);
-    std::array<uint8_t, 256> r{};
-    const double perSecond = t.clock / 64 / 3; // steps of the envelope generator
+    for (size_t v = 0; v < count; ++v) rolls.emplace_back(s.channels[first + v]);
+    using Kind = ar::Kind;
+    const bool opl = p.kind == Kind::Ym3812 || p.kind == Kind::Ym3526 || p.kind == Kind::Y8950 || p.kind == Kind::Ymf262 || p.kind == Kind::Ym2413;
+    const double perSecond = p.kind == Kind::Ym2151 ? p.clock / 64 / 3 : p.kind == Kind::Ym2203 ? p.clock / 72 / 3 : opl ? p.clock / (p.kind == Kind::Ymf262 ? 288 : 72) / 4 : p.clock / 144 / 3; // steps of 3/32 dB
+    std::vector<std::array<double, ar::maxOperators>> fall(count); // how far each envelope has gone down
     double now = 0;
     const auto show = [&](double at) {
-        for (size_t v = 0; v < voices.size(); ++v) {
-            auto& voice = voices[v];
-            const int n = int(v);
-            int least = 1024;
-            for (int op = 0; op < ar::operators; ++op) {
-                if (!ar::isCarrier(r[size_t(0x20 + n)] & 7, op)) continue;
-                const int decay = r[size_t(ar::operatorRegister(0xa0, op, n))] & 31, second = r[size_t(ar::operatorRegister(0xc0, op, n))] & 31, sustain = r[size_t(ar::operatorRegister(0xe0, op, n))] >> 4;
-                const int keys = (r[size_t(0x28 + n)] >> 2 & 31) >> (3 - (r[size_t(ar::operatorRegister(0x80, op, n))] >> 6));
-                const auto speed = [&](int rate) { const int e = std::min(63, 2 * rate + keys); return rate ? perSecond * std::exp2((e >> 2) - 11) * (4 + (e & 3)) / 8 : 0; };
-                double left = at - now, &fall = voice.fall[op];
-                const double knee = sustain == 15 ? 992 : sustain * 32, first = speed(decay);
-                if (fall < knee && first > 0) { const double needs = std::min(left, (knee - fall) / first); fall += needs * first; left -= needs; }
-                if (fall >= knee) fall += left * speed(second);
-                least = std::min(least, int(fall) + (r[size_t(ar::operatorRegister(0x60, op, n))] & 127) * 8);
+        for (size_t i = 0; i < count; ++i) {
+            const auto v = reader->voice(int(i));
+            const bool struck = reader->struck(int(i));
+            float level = v.level;
+            if (v.shape == ar::Voice::Fm || (v.shape == ar::Voice::Noise && p.kind == Kind::Ym2151)) {
+                if (struck) fall[i].fill(0);
+                double least = 1024;
+                for (int op = 0; op < v.operators; ++op) {
+                    if (!ar::isCarrier(v, op)) continue;
+                    const auto& o = v.op[size_t(op)];
+                    const auto speed = [&](int rate) { const int e = std::min(63, 2 * rate + o.scale); return rate ? perSecond * std::exp2((e >> 2) - 11) * (4 + (e & 3)) / 8 : 0; };
+                    double left = at - now, &f = fall[i][size_t(op)];
+                    const double knee = o.sustain == 15 ? 992 : o.sustain * 32, quick = speed(o.decay);
+                    if (f < knee && quick > 0) { const double needs = std::min(left, (knee - f) / quick); f += needs * quick; left -= needs; }
+                    if (f >= knee) f += left * speed(o.second);
+                    least = std::min(least, f + o.volume * 8);
+                }
+                level = std::clamp(1 - float(least) / 640, 0.f, 1.f);
             }
-            const float level = std::clamp(1 - float(least) / 640, 0.f, 1.f);
-            rolls[v].tick(at, voice.on && level > .1f, voice.struck, float(ar::opmPitch(r.data(), n, t.clock)), level, n == 7 && r[0x0f] & 0x80);
-            voice.struck = false;
+            rolls[i].tick(at, v.on && level > .1f, struck, v.pitch, level, v.shape == ar::Voice::Noise);
         }
         now = at;
     };
-    std::vector<double> gaps;
-    const double finest = 1 / 240.;
-    for (size_t i = 0; i < t.writes.size();) {
-        const double at = t.writes[i].time / ar::tickRate;
-        while (at - now > .05) show(now + .02); // so that a long note fades while nothing is written
-        for (; i < t.writes.size() && t.writes[i].time / ar::tickRate < at + finest; ++i) {
-            const auto& w = t.writes[i];
-            r[w.reg & 255] = w.value;
-            if (w.reg != 8) continue;
-            auto& v = voices[size_t(w.value & 7)];
-            const bool on = w.value & 0x78;
-            if (on && !v.on) { v.struck = true; std::fill(std::begin(v.fall), std::end(v.fall), 0.); }
-            v.on = on;
+    const double finest = 1 / 240., end = s.arcade.end / ar::tickRate;
+    double told = 0;
+    const auto pass = [&](double at) { reader->pass(std::max(0., at - told)); told = std::max(told, at); };
+    for (size_t i = 0; i <= p.writes.size();) {
+        const double at = i < p.writes.size() ? p.writes[i].time / ar::tickRate : end;
+        while (at - now > .05) { pass(now + .02); show(now + .02); } // so that a long note fades while nothing is written
+        if (i == p.writes.size()) break;
+        for (; i < p.writes.size() && p.writes[i].time / ar::tickRate < at + finest; ++i) {
+            const auto& w = p.writes[i];
+            pass(w.time / ar::tickRate);
+            if (w.what == ar::Write::Register) reader->write(w.reg, w.value);
         }
-        if (at > now) gaps.push_back(at - now);
+        if (at - now > .002) gaps.push_back(at - now);
         show(at);
     }
-    for (auto& o : rolls) o.close(s.arcade.end / ar::tickRate);
-    if (!first && !gaps.empty()) { std::nth_element(gaps.begin(), gaps.begin() + std::ptrdiff_t(gaps.size() / 2), gaps.end()); s.rate = 1 / gaps[gaps.size() / 2]; }
+    for (auto& o : rolls) o.close(end);
 }
 
 void arcadeNotes(Song& s) {
     const auto& t = s.arcade;
-    s.channels.resize(size_t(t.opms() * ar::opmVoices) + t.parts.size() - size_t(t.opms()));
+    size_t all = 0;
+    for (const auto& p : t.parts) all += size_t(ar::voicesOf(p));
+    s.channels.resize(all);
     size_t at = 0;
+    std::vector<double> gaps, most; // of the chip that says the most about the speed of the player
     for (const auto& p : t.parts) {
-        if (p.kind == ar::Kind::Ym2151) { opmNotes(s, p, at); at += ar::opmVoices; continue; }
-        auto& c = s.channels[at++];
-        for (const auto& h : ar::hitsOf(t, p)) {
+        const auto count = size_t(ar::voicesOf(p));
+        const auto hits = ar::hitsOf(t, p);
+        if (hits.empty()) { gaps.clear(); chipNotes(s, p, at, gaps); if (gaps.size() > most.size()) most = gaps; }
+        else for (const auto& h : hits) {
+            auto& c = s.channels[at];
             c.notes.push_back({float(h.start / ar::tickRate), float(h.end / ar::tickRate), h.pitch, .8f, false});
             c.low = std::min(c.low, h.pitch);
             c.high = std::max(c.high, h.pitch);
             c.longest = std::max(c.longest, c.notes.back().end - c.notes.back().start);
         }
+        at += count;
     }
+    if (!most.empty()) { std::nth_element(most.begin(), most.begin() + std::ptrdiff_t(most.size() / 2), most.end()); s.rate = 1 / most[most.size() / 2]; }
 }
 
 bool looksLikeSid(const Source& f) {

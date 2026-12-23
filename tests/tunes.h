@@ -119,4 +119,15 @@ inline std::vector<uint8_t> vgmWithSamples() {
     put(0x1c, get(0x1c) + grown); put(0x14, get(0x14) + grown);
     return v;
 }
+
+// A header and commands for one chip: its clock stands at `at`. One second.
+inline std::vector<uint8_t> vgmFor(size_t at, uint32_t clock, std::initializer_list<int> commands) {
+    std::vector<uint8_t> v(0x100, 0);
+    const auto put = [&](size_t p, uint32_t n) { for (int i = 0; i < 4; ++i) v[p + size_t(i)] = uint8_t(n >> 8 * i); };
+    std::memcpy(v.data(), "Vgm ", 4);
+    put(0x08, 0x171); put(0x34, 0x100 - 0x34); put(at, clock);
+    for (int c : commands) v.push_back(uint8_t(c));
+    v.insert(v.end(), {0x61, 0x44, 0xac, 0x66});
+    return v;
+}
 }

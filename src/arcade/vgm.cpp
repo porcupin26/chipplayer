@@ -19,9 +19,10 @@ constexpr Known chips[] = {
     {0x30, "YM2151", of(Kind::Ym2151)}, {0x38, "Sega PCM", of(Kind::SegaPcm), 0x80, 1.5}, {0x8c, "uPD7759", of(Kind::Upd7759), 0x8a, 1.117}, {0x90, "OKI M6258", of(Kind::Okim6258), 0, 1.75},
     {0x98, "OKI M6295", of(Kind::Okim6295), 0x8b, 1}, {0xa0, "K054539", of(Kind::K054539), 0x8c, 1}, {0xa8, "C140", of(Kind::C140), 0x8d, 1}, {0xac, "K053260", of(Kind::K053260), 0x8e, 1},
     {0xe0, "GA20", of(Kind::Ga20), 0x93, 2.5},
-    {0x0c, "SN76489"}, {0x10, "YM2413"}, {0x2c, "YM2612"}, {0x40, "RF5C68"}, {0x44, "YM2203"}, {0x48, "YM2608"}, {0x4c, "YM2610"}, {0x50, "YM3812"}, {0x54, "YM3526"}, {0x58, "Y8950"},
-    {0x5c, "YMF262"}, {0x60, "YMF278B"}, {0x64, "YMF271"}, {0x68, "YMZ280B"}, {0x6c, "RF5C164"}, {0x70, "PWM"}, {0x74, "AY-3-8910"}, {0x80, "Game Boy"}, {0x84, "NES"}, {0x88, "MultiPCM"},
-    {0x9c, "K051649"}, {0xa4, "HuC6280"}, {0xb0, "Pokey"}, {0xb4, "QSound"}, {0xb8, "SCSP"}, {0xc0, "WonderSwan"}, {0xc4, "VSU"}, {0xc8, "SAA1099"}, {0xcc, "ES5503"}, {0xd0, "ES5506"},
+    {0x2c, "YM2612", of(Kind::Ym2612), 0, 1.45}, {0x0c, "SN76489", of(Kind::Sn76489), 0, .5}, {0x4c, "YM2610", of(Kind::Ym2610), 0x82, .5}, {0x48, "YM2608", of(Kind::Ym2608), 0x81, .5}, {0x44, "YM2203", of(Kind::Ym2203)},
+    {0x50, "YM3812", of(Kind::Ym3812)}, {0x54, "YM3526", of(Kind::Ym3526)}, {0x58, "Y8950", of(Kind::Y8950), 0x88}, {0x5c, "YMF262", of(Kind::Ymf262)}, {0x10, "YM2413", of(Kind::Ym2413), 0, 1},
+    {0x74, "AY-3-8910", of(Kind::Ay8910)}, {0x80, "Game Boy", of(Kind::GameBoy), 0, .75}, {0x84, "NES", of(Kind::Nes)}, {0x9c, "K051649", of(Kind::K051649), 0, .75}, {0xa4, "HuC6280", of(Kind::HuC6280)},
+    {0x40, "RF5C68"}, {0x60, "YMF278B"}, {0x64, "YMF271"}, {0x68, "YMZ280B"}, {0x6c, "RF5C164"}, {0x70, "PWM"}, {0x88, "MultiPCM"}, {0xb0, "Pokey"}, {0xb4, "QSound"}, {0xb8, "SCSP"}, {0xc0, "WonderSwan"}, {0xc4, "VSU"}, {0xc8, "SAA1099"}, {0xcc, "ES5503"}, {0xd0, "ES5506"},
     {0xd8, "X1-010"}, {0xdc, "C352"}};
 
 struct Reader {
@@ -73,6 +74,32 @@ int extra(uint8_t c) {
 }
 }
 
+namespace {
+// Samples in fewer bits, or as the way from each to the next. Only those that come out as bytes.
+std::vector<uint8_t> unpacked(const Reader& in, size_t at, size_t end, const std::vector<uint8_t>& table) {
+    std::vector<uint8_t> out;
+    if (end < at + 10) return out;
+    const int how = in.d[at], wide = in.d[at + 5], narrow = in.d[at + 6], sub = in.d[at + 7], add = in.d[at + 8];
+    const size_t size = in.u32(at + 1);
+    if (wide != 8 || narrow < 1 || narrow > 8 || size > 32u << 20) return out;
+    size_t p = at + 10, bit = 0;
+    uint8_t now = uint8_t(add);
+    while (out.size() < size) {
+        int v = 0;
+        for (int i = 0; i < narrow; ++i, ++bit) { // the high bits come first
+            const size_t byte = p + bit / 8;
+            if (byte >= end) return out;
+            v = v << 1 | (in.d[byte] >> (7 - bit % 8) & 1);
+        }
+        const uint8_t found = size_t(v) < table.size() ? table[size_t(v)] : 0;
+        if (how == 0) out.push_back(uint8_t(sub == 0 ? v + add : sub == 1 ? (v << (8 - narrow)) + add : found));
+        else if (how == 1) out.push_back(now = uint8_t(now + found));
+        else return out;
+    }
+    return out;
+}
+}
+
 const char* nameOf(Kind k) {
     if (k == Kind::C219) return "C219";
     for (const auto& c : chips) if (c.kind == int(k)) return c.name;
@@ -91,8 +118,7 @@ std::string readVgm(const std::vector<uint8_t>& d, Recording& r) {
     // What follows the header proper may stand before the data, and is not made of clocks.
     const size_t more = version >= 0x170 && start >= 0xc0 && in.u32(0xbc) ? size_t(in.u32(0xbc)) + 0xbc : start, headerEnd = std::min(start, more);
     const auto clock = [&](int at) -> uint32_t { // the header was shorter in older versions
-        if (version < 0x110 && at == 0x30) return in.u32(0x10); // the oldest files used the YM2413's place
-        if (version < 0x110 && at == 0x10) return 0;
+        if (version < 0x110 && (at == 0x30 || at == 0x2c)) return in.u32(0x10); // the oldest files had one place for three chips
         if (size_t(at) + 4 > headerEnd || (version < 0x161 && at >= 0x80) || (version < 0x171 && at >= 0xb8) || (version < 0x151 && at >= 0x38) || (version < 0x110 && at >= 0x2c)) return 0;
         return in.u32(size_t(at));
     };
@@ -119,9 +145,13 @@ std::string readVgm(const std::vector<uint8_t>& d, Recording& r) {
             else if (hz == 21390) hz = 12288000;
             else if (hz < 1e6) hz *= 576;
             break;
+        case Kind::Ym2413: case Kind::Ym2610: p.how = {uint8_t(word >> 31)}; break;
+        case Kind::Sn76489: if (version >= 0x110) p.how = {d[0x28], d[0x29], d[0x2a], uint8_t(version >= 0x151 ? d[0x2b] : 0)}; break;
+        case Kind::Nes: if (word >> 31) r.silent.push_back("the disk system's chip"); break;
+        case Kind::Ay8910: p.how = {d[0x78], d[0x79]}; break;
         default: break;
         }
-        if (hz < 1e4 || hz > 1e8 || (p.kind == Kind::Ym2151 && (hz < 1e5 || hz > 2e7))) continue;
+        if (hz < 1e4 || hz > 1e8 || (p.kind != Kind::Upd7759 && (hz < 1e5 || hz > 4e7))) continue;
         p.clock = hz;
         for (int k = 0; k < (word & 0x40000000 ? 2 : 1); ++k) { partOf[size_t(c.at)][size_t(k)] = int(r.parts.size()); r.parts.push_back(p); }
     }
@@ -154,7 +184,8 @@ std::string readVgm(const std::vector<uint8_t>& d, Recording& r) {
     struct Source { Part* part = nullptr; uint16_t reg = 0; uint8_t bank = 0, step = 1, base = 0; double rate = 0; };
     std::array<Source, 256> sources;
     std::array<std::vector<std::pair<uint32_t, uint32_t>>, 64> pieces; // of the banks
-    size_t kept = 0;
+    size_t kept = 0, dac = 0;
+    std::vector<uint8_t> table;
     const auto stream = [&](uint8_t id, uint32_t from, uint32_t bytes, uint32_t count, bool backward, bool loop, bool stop) {
         const auto& s = sources[id];
         if (!s.part || s.part->streams.size() >= 0xffff) return;
@@ -171,6 +202,25 @@ std::string readVgm(const std::vector<uint8_t>& d, Recording& r) {
         const uint8_t reg = byte(0) & 0x7f;
         const int second = byte(0) >> 7;
         switch (c) {
+        case 0x50: put(part(0x0c, 0), 0, byte(0)); break;
+        case 0x30: put(part(0x0c, 1), 0, byte(0)); break;
+        case 0x4f: put(part(0x0c, 0), 1, byte(0)); break;
+        case 0x3f: put(part(0x0c, 1), 1, byte(0)); break;
+        case 0x51: case 0xa1: put(part(0x10, c == 0xa1), byte(0), byte(1)); break;
+        case 0x52: case 0x53: case 0xa2: case 0xa3: put(part(0x2c, c >= 0xa0), uint16_t((c & 1) << 8 | byte(0)), byte(1)); break;
+        case 0x55: case 0xa5: put(part(0x44, c == 0xa5), byte(0), byte(1)); break;
+        case 0x56: case 0x57: case 0xa6: case 0xa7: put(part(0x48, c >= 0xa0), uint16_t((c & 1) << 8 | byte(0)), byte(1)); break;
+        case 0x58: case 0x59: case 0xa8: case 0xa9: put(part(0x4c, c >= 0xa0), uint16_t((c & 1) << 8 | byte(0)), byte(1)); break;
+        case 0x5a: case 0xaa: put(part(0x50, c == 0xaa), byte(0), byte(1)); break;
+        case 0x5b: case 0xab: put(part(0x54, c == 0xab), byte(0), byte(1)); break;
+        case 0x5c: case 0xac: put(part(0x58, c == 0xac), byte(0), byte(1)); break;
+        case 0x5e: case 0x5f: case 0xae: case 0xaf: put(part(0x5c, c >= 0xa0), uint16_t((c & 1) << 8 | byte(0)), byte(1)); break;
+        case 0xa0: put(part(0x74, second), reg, byte(1)); break;
+        case 0xb3: put(part(0x80, second), reg, byte(1)); break;
+        case 0xb4: put(part(0x84, second), reg, byte(1)); break;
+        case 0xb9: put(part(0xa4, second), reg, byte(1)); break;
+        case 0xd2: put(part(0x9c, second), uint16_t(reg << 8 | byte(1)), byte(2)); break;
+        case 0xe0: dac = in.u32(p); break;
         case 0x54: put(part(0x30, 0), byte(0), byte(1)); break;
         case 0xa4: put(part(0x30, 1), byte(0), byte(1)); break;
         case 0xb6: put(part(0x8c, second), reg, byte(1)); break;
@@ -184,10 +234,9 @@ std::string readVgm(const std::vector<uint8_t>& d, Recording& r) {
         case 0x90: {
             auto& s = sources[byte(0)];
             s = {};
-            // The type counts through the header; of those that take streams we have these two
-            if ((byte(1) & 0x7f) == 0x17) s.part = part(0x90, byte(1) >> 7);
-            if ((byte(1) & 0x7f) == 0x16) s.part = part(0x8c, byte(1) >> 7);
-            s.reg = byte(3);
+            static constexpr std::pair<uint8_t, uint8_t> fed[] = {{0x00, 0x0c}, {0x02, 0x2c}, {0x14, 0x84}, {0x16, 0x8c}, {0x17, 0x90}, {0x18, 0x98}, {0x1b, 0xa4}}; // their places in the header
+            for (const auto& [type, place] : fed) if ((byte(1) & 0x7f) == type) s.part = part(place, byte(1) >> 7);
+            s.reg = uint16_t(byte(2) << 8 | byte(3)); // for the HuC6280 the voice stands in front
             break;
         }
         case 0x91: { auto& s = sources[byte(0)]; s.bank = byte(1) & 63; s.step = byte(2); s.base = byte(3); break; }
@@ -213,7 +262,10 @@ std::string readVgm(const std::vector<uint8_t>& d, Recording& r) {
         else if (c == 0x62) time += 735;
         else if (c == 0x63) time += 882;
         else if (c >= 0x70 && c < 0x80) time += (c & 15) + 1;
-        else if (c >= 0x80 && c < 0x90) time += c & 15;
+        else if (c >= 0x80 && c < 0x90) {
+            if (dac < r.banks[0].size()) put(part(0x2c, 0), 0x2a, r.banks[0][dac++]);
+            time += c & 15;
+        }
         else if (c == 0x67) {
             const uint8_t type = byte(1);
             const uint32_t word = in.u32(p + 2);
@@ -223,17 +275,31 @@ std::string readVgm(const std::vector<uint8_t>& d, Recording& r) {
                 auto& bank = r.banks[type];
                 pieces[type].push_back({uint32_t(bank.size()), uint32_t(size)});
                 bank.insert(bank.end(), d.begin() + std::ptrdiff_t(at), d.begin() + std::ptrdiff_t(at + size));
+                kept += size;
+            } else if (type < 0x7f) {
+                const auto plain = unpacked(in, at, at + size, table);
+                auto& bank = r.banks[type & 0x3f];
+                pieces[type & 0x3f].push_back({uint32_t(bank.size()), uint32_t(plain.size())});
+                bank.insert(bank.end(), plain.begin(), plain.end());
+                kept += plain.size();
+            } else if (type == 0x7f && size > 6) table.assign(d.begin() + std::ptrdiff_t(at + 6), d.begin() + std::ptrdiff_t(at + size));
+            else if (type == 0xc2 && size > 2) { // memory of the NES, for its samples
+                if (auto* to = part(0x84, int(word >> 31)); to && to->memory.size() < 0xffff) {
+                    to->memory.push_back({0, 0x10000, in.u16(at), {d.begin() + std::ptrdiff_t(at + 2), d.begin() + std::ptrdiff_t(at + size)}});
+                    to->writes.push_back({time, Write::Memory, uint16_t(to->memory.size() - 1), 0});
+                    kept += size;
+                }
             } else if (type >= 0x80 && type < 0xc0 && size >= 8) {
                 for (const auto& k : chips) {
-                    if (!k.memory || k.memory != type) continue;
+                    if (!k.memory || (k.memory != type && !(type == 0x83 && k.memory == 0x82))) continue;
                     if (auto* to = part(k.at, int(word >> 31)); to && to->memory.size() < 0xffff && in.u32(at) <= 64u << 20) {
                         kept += size;
-                        if (kept > 256u << 20) return "The VGM file is too large.";
-                        to->memory.push_back({in.u32(at), in.u32(at + 4), {d.begin() + std::ptrdiff_t(at + 8), d.begin() + std::ptrdiff_t(at + size)}});
+                        to->memory.push_back({uint8_t(type == 0x83 || type == 0x81 || type == 0x88), in.u32(at), in.u32(at + 4), {d.begin() + std::ptrdiff_t(at + 8), d.begin() + std::ptrdiff_t(at + size)}});
                         to->writes.push_back({time, Write::Memory, uint16_t(to->memory.size() - 1), 0});
                     }
                 }
             }
+            if (kept > 256u << 20) return "The VGM file is too large.";
             p = at + size;
         } else {
             const int n = extra(c);
@@ -243,6 +309,14 @@ std::string readVgm(const std::vector<uint8_t>& d, Recording& r) {
         if (time > longest || writes > mostWrites) return "The VGM file is too long.";
     }
     if (!writes) return "The VGM file is silent.";
+    for (size_t i = r.parts.size(); i-- > 0 && r.parts.size() > 1;) { // chips that are named and never used
+        const auto& all = r.parts[i].writes;
+        if (std::any_of(all.begin(), all.end(), [](const Write& w) { return w.what != Write::Memory; })) continue;
+        r.parts.erase(r.parts.begin() + std::ptrdiff_t(i));
+        loopWrite.erase(loopWrite.begin() + std::ptrdiff_t(i));
+    }
+    for (const auto& p : r.parts) // these sounds are in the chip, and belong to Yamaha
+        if (p.kind == Kind::Ym2608 && std::any_of(p.writes.begin(), p.writes.end(), [](const Write& w) { return w.what == Write::Register && w.reg == 0x10 && w.value & 0x3f && !(w.value & 0x80); })) { r.silent.push_back("the YM2608's own drums"); break; }
     r.length = r.end = time;
     const uint32_t round = time - loopTime;
     if (!looped || round < tickRate / 10) return {};

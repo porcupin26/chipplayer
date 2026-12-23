@@ -1,0 +1,369 @@
+#include "arcade/chips.h"
+#include "ymfm/ymfm_opl.h"
+#include "ymfm/ymfm_opm.h"
+#include "ymfm/ymfm_opn.h"
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <type_traits>
+#include <vector>
+extern "C" {
+#include "mame-chips/emu/cores/c140.h"
+#include "mame-chips/emu/cores/c219.h"
+#include "mame-chips/emu/cores/c6280_mame.h"
+#include "mame-chips/emu/cores/gb_mame.h"
+#include "mame-chips/emu/cores/iremga20.h"
+#include "mame-chips/emu/cores/k051649.h"
+#include "mame-chips/emu/cores/k053260.h"
+#include "mame-chips/emu/cores/k054539.h"
+#include "mame-chips/emu/cores/nes_apu.h"
+#include "mame-chips/emu/cores/okim6258.h"
+#include "mame-chips/emu/cores/okim6295.h"
+#include "mame-chips/emu/cores/segapcm.h"
+#include "mame-chips/emu/cores/sn764intf.h"
+#include "mame-chips/emu/cores/sn76496.h"
+#include "mame-chips/emu/cores/upd7759.h"
+}
+
+namespace ar {
+namespace {
+// --- Yamaha -----------------------------------------------------------------------------------------
+
+// The memory with samples that some of them have
+struct Link final : ymfm::ymfm_interface {
+    std::vector<uint8_t> roms[3];
+    uint8_t ymfm_external_read(ymfm::access_class type, uint32_t at) override {
+        const auto* rom = type == ymfm::ACCESS_ADPCM_A ? &roms[0] : type == ymfm::ACCESS_ADPCM_B ? &roms[1] : nullptr;
+        return rom && at < rom->size() ? (*rom)[at] : 0;
+    }
+    void ymfm_external_write(ymfm::access_class type, uint32_t at, uint8_t value) override { // the RAM of the YM2608 and the Y8950
+        if (type != ymfm::ACCESS_ADPCM_B || at >= 1u << 18) return;
+        if (roms[1].size() < 1u << 18) roms[1].resize(1u << 18);
+        roms[1][at] = value;
+    }
+};
+struct Own { Link link; };              // stands before the chip, which ties itself to it
+
+template <class Core> class Yamaha final : public Chip, Own, public Core {
+public:
+    explicit Yamaha(const Part& p) : Core(link), kind(p.kind) {
+        six = kind == Kind::Ym2612 || kind == Kind::Ym2608 || (kind == Kind::Ym2610 && p.how[0]);
+        if constexpr (requires(Core& c) { c.set_fidelity(ymfm::OPN_FIDELITY_MIN); }) this->set_fidelity(ymfm::OPN_FIDELITY_MIN);
+        clockHz = p.clock;
+        restart();
+        rate = this->sample_rate(uint32_t(std::lround(p.clock)));
+        const double fm = kind == Kind::Ym2151 ? p.clock / 64 : kind == Kind::Ym2203 || opl2() ? p.clock / 72 : kind == Kind::Ymf262 ? p.clock / 288 : p.clock / 144;
+        every = std::max(1, int(std::ceil(rate / fm - .01)));
+    }
+    void reset() override { restart(); regs.fill(0); pressed = 0; }
+    void write(uint16_t reg, uint8_t value) override {
+        if (reg < regs.size()) regs[reg] = value;
+        if (const int key = keyOf(reg, value); key >= 0) pressed |= 1u << key;
+        send(reg, silenced(reg, value));
+    }
+    // The chip looks at the keys once for each sample. A key let go and struck again in between would not be noticed.
+    int mustRun(uint16_t reg, uint8_t value) override { const int key = keyOf(reg, value); return key >= 0 && pressed >> key & 1 ? every : 0; }
+    void load(const Memory& m) override {
+        auto& rom = link.roms[m.bank & 1];
+        if (rom.size() < m.size) rom.resize(m.size);
+        if (m.start < rom.size()) std::copy_n(m.data.begin(), std::min<size_t>(m.data.size(), rom.size() - m.start), rom.begin() + std::ptrdiff_t(m.start));
+    }
+    void sample(int32_t& left, int32_t& right) override {
+        typename Core::output_data out;
+        this->generate(&out, 1);
+        if (++since >= every) { pressed = 0; since = 0; }
+        const auto& d = out.data;
+        if constexpr (Core::OUTPUTS == 1) left = right = d[0];
+        else if constexpr (Core::OUTPUTS == 2 && requires { Core::rhythm_outputs; }) left = right = d[0] + d[1];
+        else if constexpr (Core::OUTPUTS == 2) {
+            left = kind == Kind::Ym2413 ? d[0] + d[1] : d[0];
+            right = kind == Kind::Ym2413 ? left : d[1];
+        } else if constexpr (Core::OUTPUTS == 3) { left = d[0] + d[2] / 2; right = d[1] + d[2] / 2; }     // two of FM and one of the PSG
+        else { // YM2203: FM and three of the PSG; YMF262: four, of which two are heard
+            left = kind == Kind::Ym2203 ? d[0] + (d[1] + d[2] + d[3]) / 2 : d[0];
+            right = kind == Kind::Ym2203 ? left : d[1];
+        }
+    }
+    void mute(uint32_t voices) override {
+        if (silent == voices) return;
+        silent = voices;
+        if constexpr (std::is_same_v<Core, ymfm::ym2612>) this->m_silent = voices;
+        for (size_t r = 0; r < regs.size(); ++r) if (depends(uint16_t(r))) send(uint16_t(r), silenced(uint16_t(r), regs[r]));
+    }
+    double fallen(int voice, int op) const override {
+        if constexpr (requires { this->m_fm.debug_channel(0); }) {
+            int c = voice;
+            if (kind == Kind::Ym2610 && !six) { static constexpr int four[4] = {1, 2, 4, 5}; if (voice > 3) return -1; c = four[voice]; }
+            if (c >= int(std::decay_t<decltype(this->m_fm)>::CHANNELS)) return -1;
+            auto* channel = this->m_fm.debug_channel(uint32_t(c));
+            auto* o = channel ? channel->debug_operator(uint32_t(op)) : nullptr;
+            return o ? o->debug_eg_attenuation() * 96. / 1024 : -1;
+        }
+        return -1;
+    }
+
+private:
+    Kind kind;
+    double clockHz = 0;
+    int every = 1, since = 0;
+    bool six = false;
+    uint32_t pressed = 0, silent = 0;
+    std::array<uint8_t, 512> regs{};
+    bool opl2() const { return kind == Kind::Ym3812 || kind == Kind::Ym3526 || kind == Kind::Y8950 || kind == Kind::Ym2413; }
+    bool opn() const { return kind == Kind::Ym2203 || kind == Kind::Ym2608 || kind == Kind::Ym2610 || kind == Kind::Ym2612; }
+    void restart() { Core::reset(); if (kind == Kind::Ym2608) send(0x29, 0x80); } // all six voices
+    void send(uint16_t reg, uint8_t value) {
+        if (reg >= 0x100) {
+            if constexpr (requires(Core& c) { c.write_address_hi(uint8_t(0)); c.write_data_hi(uint8_t(0)); }) { this->write_address_hi(uint8_t(reg)); this->write_data_hi(value); }
+            else if constexpr (requires(Core& c) { c.write_address_hi(uint8_t(0)); }) { this->write_address_hi(uint8_t(reg)); this->write_data(value); }
+            return;
+        }
+        this->write_address(uint8_t(reg));
+        this->write_data(value);
+    }
+    int keyOf(uint16_t reg, uint8_t value) const {
+        if (kind == Kind::Ym2151) return reg == 8 ? value & 7 : -1;
+        if (opn()) return reg == 0x28 ? value & 7 : -1;
+        if (kind == Kind::Ym2413) return reg >= 0x20 && reg < 0x29 ? reg - 0x20 : -1;
+        const int low = reg & 255;
+        return low >= 0xb0 && low < 0xb9 ? (reg >> 8) * 9 + low - 0xb0 : -1;
+    }
+    bool byVolume() const { return kind == Kind::Ym2203; } // it has no sides
+    // A voice that is switched off keeps running. Only its way out is closed.
+    bool depends(uint16_t reg) const {
+        const int low = reg & 255;
+        if (kind == Kind::Ym2151) return reg >= 0x20 && reg < 0x28;
+        if (kind == Kind::Ym2612) return false; // see mute()
+        if (opn()) return ((low & 0xfc) == 0xb4 && !byVolume()) || (reg >= 8 && reg < 11) || (byVolume() && low >= 0x40 && low < 0x50) || (kind == Kind::Ym2610 && (reg == 0x11 || (reg >= 0x108 && reg < 0x10e))) || (kind == Kind::Ym2608 && reg == 0x101);
+        if (kind == Kind::Ym2413) return reg >= 0x30 && reg < 0x39;
+        return low >= 0x40 && low < 0x56;
+    }
+    uint8_t silenced(uint16_t reg, uint8_t value) const {
+        if (!silent || kind == Kind::Ym2612) return value;
+        const auto off = [&](int v) { return v >= 0 && silent >> v & 1; };
+        const int low = reg & 255, n = low & 3, bank = reg >> 8;
+        if (kind == Kind::Ym2151) return reg >= 0x20 && reg < 0x28 && off(reg & 7) ? value & 0x3f : value;
+        if (kind == Kind::Ym2413) return reg >= 0x30 && reg < 0x39 && off(reg - 0x30) ? value | 15 : value;
+        if (opn()) {
+            const int fm = kind == Kind::Ym2203 ? 3 : six ? 6 : 4, ssg = kind == Kind::Ym2612 ? 0 : 3;
+            if ((low & 0xfc) == 0xb4 && n < 3 && !byVolume()) {
+                int v = bank * 3 + n;
+                if (kind == Kind::Ym2610 && !six) { static constexpr int places[6] = {-1, 0, 1, -1, 2, 3}; v = places[v]; }
+                return off(v) ? value & 0x3f : value;
+            }
+            if (byVolume() && low >= 0x40 && low < 0x50 && n < 3) return off(bank * 3 + n) ? 127 : value;
+            if (ssg && reg >= 8 && reg < 11) return off(fm + reg - 8) ? 0 : value;
+            if (kind == Kind::Ym2610 && reg >= 0x108 && reg < 0x10e) return off(fm + ssg + reg - 0x108) ? value & 0x3f : value;
+            if (kind == Kind::Ym2610 && reg == 0x11) return off(fm + ssg + 6) ? value & 0x3f : value;
+            if (kind == Kind::Ym2608 && reg == 0x101) return off(fm + ssg) ? value & 0x3f : value;
+            return value;
+        }
+        if (low >= 0x40 && low < 0x56) {
+            const int o = low - 0x40, group = o / 8, place = o % 8;
+            return place < 6 && off(bank * 9 + group * 3 + place % 3) ? value | 63 : value;
+        }
+        return value;
+    }
+};
+
+// --- the AY-3-8910 and the YM2149 ----------------------------------------------------------------------
+
+class Ay final : public Chip {
+public:
+    explicit Ay(const Part& p) : fine(p.how[0] >= 0x10) {
+        const double clock = p.how[0] >= 0x10 && p.how[1] & 0x10 ? p.clock / 2 : p.clock;
+        rate = clock / 8 / together;
+        for (int i = 0; i < 32; ++i) levels[size_t(i)] = i < (fine ? 1 : 2) ? 0 : float(std::pow(10., -(31 - (fine ? i : i | 1)) * 1.5 / 20));
+    }
+    void reset() override { r.fill(0); r[7] = 0xff; for (auto& c : count) c = 0; out.fill(1); noise = 1; noiseCount = 0; step = 0; stepCount = 0; }
+    void write(uint16_t reg, uint8_t value) override {
+        if (reg >= 16) return;
+        r[reg] = value;
+        if (reg == 13) { step = 0; stepCount = 0; }
+    }
+    void sample(int32_t& left, int32_t& right) override {
+        float sum = 0;
+        for (int k = 0; k < together; ++k) {
+            for (size_t v = 0; v < 3; ++v) if (++count[v] >= std::max(1, r[2 * v] | (r[2 * v + 1] & 15) << 8)) { count[v] = 0; out[v] ^= 1; }
+            if (++noiseCount >= 2 * std::max(1, r[6] & 31)) { noiseCount = 0; noise = noise >> 1 | ((noise ^ noise >> 3) & 1) << 16; }
+            const int period = std::max(1, r[11] | r[12] << 8);
+            if (++stepCount >= period) { stepCount = 0; if (++step >= 96) step -= 32 * 2; }
+            for (size_t v = 0; v < 3; ++v) {
+                if (silent >> v & 1 || !((out[v] | (r[7] >> v & 1)) & ((noise & 1) | (r[7] >> (3 + v) & 1)))) continue;
+                sum += levels[size_t(r[8 + v] & 16 ? envelope() : (r[8 + v] & 15) * 2 + ((r[8 + v] & 15) != 0))];
+            }
+        }
+        left = right = int32_t(sum / together * 9000);
+    }
+    void mute(uint32_t voices) override { silent = voices; }
+
+private:
+    static constexpr int together = 4;  // of the chip's steps make one sample
+    bool fine;
+    std::array<uint8_t, 16> r{};
+    std::array<int, 3> count{};
+    std::array<int, 3> out{};
+    std::array<float, 32> levels{};
+    uint32_t noise = 1, silent = 0;
+    int noiseCount = 0, step = 0, stepCount = 0;
+    int envelope() const { // 32 steps for a slope; the first one, and then what the shape says
+        const int shape = r[13] & 15, round = step / 32, at = step % 32;
+        const bool attack = shape & 4;
+        if (!round) return attack ? at : 31 - at;
+        if (!(shape & 8)) return 0;
+        const bool alternate = shape & 2, hold = shape & 1;
+        if (hold) return attack != alternate ? 31 : 0;
+        const bool up = attack != (alternate && round % 2);
+        return up ? at : 31 - at;
+    }
+};
+
+// --- the NES -------------------------------------------------------------------------------------------------
+
+class Nes final : public Chip {
+public:
+    explicit Nes(const Part& p) : memory(0x10000) {
+        rate = p.clock / 16;
+        by = float(1 - std::exp(-2 * 3.14159265 * 11000 / rate));
+        chip = device_start_nesapu(uint32_t(std::lround(p.clock)), uint32_t(std::lround(rate)));
+        if (chip) nesapu_set_rom(chip, memory.data());
+    }
+    ~Nes() override { if (chip) device_stop_nesapu(chip); }
+    void reset() override { if (chip) device_reset_nesapu(chip); }
+    void write(uint16_t reg, uint8_t value) override { if (chip && reg < 0x18) nes_apu_write(chip, uint8_t(reg), value); }
+    void load(const Memory& m) override {
+        for (size_t i = 0; i < m.data.size(); ++i) if (const size_t at = m.start + i; at < memory.size()) memory[at] = m.data[i];
+    }
+    void sample(int32_t& left, int32_t& right) override {
+        if (!chip) return;
+        DEV_SMPL l = 0, r = 0, *out[2] = {&l, &r};
+        nes_apu_update(chip, 1, out);
+        soft += by * (float(l) - soft); // the machine's own output is as dull as this
+        left = right = int32_t(soft);
+    }
+    void mute(uint32_t voices) override { if (chip) nesapu_set_mute_mask(chip, voices); }
+private:
+    std::vector<uint8_t> memory;
+    void* chip = nullptr;
+    float soft = 0, by = 1;
+};
+
+// --- MAME's --------------------------------------------------------------------------------------------------
+
+// Any of MAME's
+class Mame final : public Chip {
+public:
+    Mame(const Part& p) : kind(p.kind) {
+        switch (kind) {
+        case Kind::SegaPcm: def = sndDev_SegaPCM.cores[0]; break;
+        case Kind::Upd7759: def = sndDev_uPD7759.cores[0]; break;
+        case Kind::Okim6258: def = sndDev_MSM6258.cores[0]; break;
+        case Kind::Okim6295: def = sndDev_MSM6295.cores[0]; break;
+        case Kind::K054539: def = sndDev_K054539.cores[0]; break;
+        case Kind::C140: def = sndDev_C140.cores[0]; break;
+        case Kind::C219: def = sndDev_C219.cores[0]; break;
+        case Kind::K053260: def = sndDev_K053260.cores[0]; break;
+        case Kind::Ga20: def = sndDev_GA20.cores[0]; break;
+        case Kind::Sn76489: def = &devDef_SN76496_MAME; break;
+        case Kind::HuC6280: def = &devDef_C6280_MAME; break;
+        case Kind::GameBoy: def = &devDef_GB_MAME; break;
+        case Kind::K051649: def = sndDev_K051649.cores[0]; break;
+        default: return;
+        }
+        DEV_GEN_CFG plain{0, DEVRI_SRMODE_NATIVE, p.how[0], uint32_t(std::lround(p.clock)), 44100};
+        SEGAPCM_CFG sega{plain, std::min<uint8_t>(p.how[0], 16), p.how[1]};
+        MSM6258_CFG oki{plain, uint8_t(p.how[0] & 3), uint8_t(p.how[0] & 4 ? 4 : 3), uint8_t(p.how[0] & 8 ? 12 : 10)};
+        SN76496_CFG sn{plain, uint16_t(p.how[0] | p.how[1] << 8), p.how[2], uint8_t(p.how[3] >> 1 & 1), uint8_t(p.how[3] & 8 ? 1 : 8), uint8_t(p.how[3] >> 4 & 1), uint8_t(!(p.how[3] & 1)), uint8_t(!(p.how[3] & 4)), nullptr};
+        if (!sn.noiseTaps) sn.noiseTaps = 9;
+        if (!sn.shiftRegWidth || sn.shiftRegWidth > 24) sn.shiftRegWidth = 16;
+        sn._genCfg.flags = 0;
+        const DEV_GEN_CFG* how = kind == Kind::Sn76489 ? &sn._genCfg : kind == Kind::SegaPcm ? &sega._genCfg : kind == Kind::Okim6258 ? &oki._genCfg : &plain;
+        DEV_INFO info{};
+        if (def->Start(how, &info)) return;
+        chip = info.dataPtr->chipInf;
+        loaded = kind == Kind::Upd7759 && p.how[0]; // Sega feeds it byte by byte, so it has no memory
+        rate = info.sampleRate;
+        for (const auto* f = def->rwFuncs; f && f->funcPtr; ++f) {
+            if (f->funcType == (RWF_REGISTER | RWF_WRITE) && f->rwType == DEVRW_A8D8) write8 = reinterpret_cast<DEVFUNC_WRITE_A8D8>(f->funcPtr);
+            if (f->funcType == (RWF_REGISTER | RWF_WRITE) && f->rwType == DEVRW_A16D8) write16 = reinterpret_cast<DEVFUNC_WRITE_A16D8>(f->funcPtr);
+            if (f->funcType == (RWF_MEMORY | RWF_WRITE) && f->rwType == DEVRW_MEMSIZE) resize = reinterpret_cast<DEVFUNC_WRITE_MEMSIZE>(f->funcPtr);
+            if (f->funcType == (RWF_MEMORY | RWF_WRITE) && f->rwType == DEVRW_BLOCK) fill = reinterpret_cast<DEVFUNC_WRITE_BLOCK>(f->funcPtr);
+        }
+        // The chips keep pointers into their memory, so it gets its size once and for all, enough for every block of the file.
+        for (const auto& m : p.memory) size = std::max(size, m.size);
+        if (size && resize) { uint32_t whole = 1u << 12; while (whole < size) whole <<= 1; size = whole; resize(chip, size); }
+        if (def->SetSRateChgCB) def->SetSRateChgCB(chip, [](void* me, uint32_t hz) { if (hz) static_cast<Mame*>(me)->rate = hz; }, this);
+    }
+    ~Mame() override { if (chip) def->Stop(chip); }
+    void reset() override { if (chip) def->Reset(chip); }
+    void write(uint16_t reg, uint8_t value) override {
+        if (!chip) return;
+        if (kind == Kind::K051649) { // its registers stand behind an address
+            write8(chip, uint8_t(reg >> 8 << 1), uint8_t(reg));
+            write8(chip, uint8_t(reg >> 8 << 1 | 1), value);
+            return;
+        }
+        if (reg >= registers()) return;
+        if (write16) write16(chip, reg, value); else if (write8) write8(chip, uint8_t(reg), value);
+    }
+    uint16_t registers() const {
+        switch (kind) {
+        case Kind::SegaPcm: return 0x800;
+        case Kind::Upd7759: return 4;
+        case Kind::Okim6258: case Kind::Okim6295: case Kind::HuC6280: return 0x10;
+        case Kind::K054539: return 0x230;
+        case Kind::C140: case Kind::C219: return 0x200;
+        case Kind::K053260: case Kind::GameBoy: return 0x30;
+        case Kind::Ga20: return 0x20;
+        case Kind::Sn76489: return 2;
+        default: return 0;
+        }
+    }
+    void load(const Memory& m) override {
+        if (!chip || !resize || !fill || !size) return;
+        if (m.start < size && !m.data.empty()) fill(chip, m.start, uint32_t(std::min<size_t>(m.data.size(), size - m.start)), m.data.data());
+        loaded = true;
+    }
+    void sample(int32_t& left, int32_t& right) override {
+        if (!chip || (!loaded && fill)) return;
+        DEV_SMPL l = 0, r = 0, *out[2] = {&l, &r};
+        def->Update(chip, 1, out);
+        left = l;
+        right = r;
+    }
+    void mute(uint32_t voices) override {
+        const bool single = kind == Kind::Sn76489 || kind == Kind::HuC6280 || kind == Kind::GameBoy || kind == Kind::K051649;
+        if (chip && def->SetMuteMask) def->SetMuteMask(chip, single ? voices : voices ? ~0u : 0);
+    }
+
+private:
+    Kind kind;
+    const DEV_DEF* def = nullptr;
+    void* chip = nullptr;
+    bool loaded = false;
+    uint32_t size = 0;
+    DEVFUNC_WRITE_A8D8 write8 = nullptr;
+    DEVFUNC_WRITE_A16D8 write16 = nullptr;
+    DEVFUNC_WRITE_MEMSIZE resize = nullptr;
+    DEVFUNC_WRITE_BLOCK fill = nullptr;
+};
+}
+
+std::unique_ptr<Chip> Chip::of(const Part& p) {
+    switch (p.kind) {
+    case Kind::Ym2151: return std::make_unique<Yamaha<ymfm::ym2151>>(p);
+    case Kind::Ym2612: return std::make_unique<Yamaha<ymfm::ym2612>>(p);
+    case Kind::Ym2610: if (p.how[0]) return std::make_unique<Yamaha<ymfm::ym2610b>>(p); return std::make_unique<Yamaha<ymfm::ym2610>>(p);
+    case Kind::Ym2203: return std::make_unique<Yamaha<ymfm::ym2203>>(p);
+    case Kind::Ym2608: return std::make_unique<Yamaha<ymfm::ym2608>>(p);
+    case Kind::Ym3812: return std::make_unique<Yamaha<ymfm::ym3812>>(p);
+    case Kind::Ym3526: return std::make_unique<Yamaha<ymfm::ym3526>>(p);
+    case Kind::Y8950: return std::make_unique<Yamaha<ymfm::y8950>>(p);
+    case Kind::Ymf262: return std::make_unique<Yamaha<ymfm::ymf262>>(p);
+    case Kind::Ym2413: if (p.how[0]) return std::make_unique<Yamaha<ymfm::ds1001>>(p); return std::make_unique<Yamaha<ymfm::ym2413>>(p);
+    case Kind::Ay8910: return std::make_unique<Ay>(p);
+    case Kind::Nes: return std::make_unique<Nes>(p);
+    default: return std::make_unique<Mame>(p);
+    }
+}
+}

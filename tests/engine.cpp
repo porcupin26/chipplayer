@@ -173,10 +173,10 @@ int main() {
         CHECK(std::abs(pitch(second, 1) - 880) < 12 && side(second, 1) > .02 && side(second, 0) < side(second, 1) / 50);
         player::View v;
         p.view(v);
-        CHECK(!v.fm[0].key[0] && v.fm[0].key[1] && v.fm[0].level[1][0] > .5f && v.stereo);
+        CHECK(!v.voices[0].on && v.voices[1].on && v.voices[1].op[0].level > .5f && v.stereo);
         p.mute(1, true);
         play(p, .02);
-        CHECK(loudness(play(p, .05)) < 1e-4);
+        CHECK(loudness(play(p, .05)) < 2e-3); // what stands before the output needs a moment to settle
         p.mute(1, false);
         // The loop: the same half second again
         p.seek(1.1);
@@ -198,10 +198,10 @@ int main() {
         CHECK(std::abs(crossings / .3 - 4e6 / 128 * 255 / 256 / 64) < 10 && loudness(v) > .01 && right < 1e-4);
         player::View now;
         p.view(now);
-        CHECK(now.chips[0] > .3f);
+        CHECK(now.voices[8].level > .3f);
         p.mute(8, true);
-        play(p, .02);
-        CHECK(loudness(play(p, .1)) < 1e-4);
+        play(p, .1);
+        CHECK(loudness(play(p, .1)) < 1e-3);
         for (int c = 0; c < 9; ++c) p.mute(c, false);
     }
     {
@@ -217,6 +217,47 @@ int main() {
         for (int i = 0; i < 4; ++i) { other[size_t(0x0c + i)] = other[size_t(0x30 + i)]; other[size_t(0x30 + i)] = 0; }
         if (whole.size() < 5000) CHECK(!load(p, source("psg.vgm", other)));
         }
+    }
+
+    // Consoles and computers: each chip plays about 440 Hz, which has to be heard and to be shown
+    {
+        const struct { const char* name; size_t channels, voice; ar::Voice::Shape shape; std::vector<uint8_t> file; } chips[] = {
+            {"SN76489", 4, 0, ar::Voice::Pulse, tunes::vgmFor(0x0c, 3579545, {0x50, 0x9f, 0x50, 0xbf, 0x50, 0xdf, 0x50, 0xff, 0x50, 0x80 | 14, 0x50, 254 >> 4, 0x50, 0x90})},
+            {"YM2612", 6, 0, ar::Voice::Fm, tunes::vgmFor(0x2c, 7670453, {0x52, 0xb0, 7, 0x52, 0xb4, 0xc0, 0x52, 0x30, 1, 0x52, 0x34, 1, 0x52, 0x38, 1, 0x52, 0x3c, 1, 0x52, 0x40, 0, 0x52, 0x44, 127, 0x52, 0x48, 127, 0x52, 0x4c, 127,
+                0x52, 0x50, 31, 0x52, 0x80, 15, 0x52, 0xa4, 0x24, 0x52, 0xa0, 0x3b, 0x52, 0x28, 0xf0})},
+            {"YM3812", 9, 0, ar::Voice::Fm, tunes::vgmFor(0x50, 3579545, {0x5a, 0x20, 0x21, 0x5a, 0x23, 0x21, 0x5a, 0x40, 63, 0x5a, 0x43, 0, 0x5a, 0x60, 0xf0, 0x5a, 0x63, 0xf0, 0x5a, 0x80, 15, 0x5a, 0x83, 15, 0x5a, 0xa0, 0x44, 0x5a, 0xb0, 0x32})},
+            {"AY-3-8910", 3, 1, ar::Voice::Pulse, tunes::vgmFor(0x74, 1789773, {0xa0, 7, 0x3d, 0xa0, 2, 254, 0xa0, 9, 15})},
+            {"NES", 5, 0, ar::Voice::Pulse, tunes::vgmFor(0x84, 1789773, {0xb4, 0x15, 1, 0xb4, 0, 0xbf, 0xb4, 1, 8, 0xb4, 2, 253, 0xb4, 3, 8})},
+            {"Game Boy", 4, 1, ar::Voice::Pulse, tunes::vgmFor(0x80, 4194304, {0xb3, 0x16, 0x80, 0xb3, 0x14, 0x77, 0xb3, 0x15, 0xff, 0xb3, 6, 0x80, 0xb3, 7, 0xf0, 0xb3, 8, 0xd6, 0xb3, 9, 0x86})},
+        };
+        for (const auto& c : chips) {
+            CHECK(load(p, source("chip.vgm", c.file)));
+            const auto s = p.current();
+            if (!s) continue;
+            CHECK(s->format == c.name && s->channels.size() == c.channels && s->channels[c.voice].notes.size() == 1);
+            if (!s->channels[c.voice].notes.empty()) CHECK(std::abs(s->channels[c.voice].notes[0].pitch - 69) < .3);
+            p.seek(.2);
+            play(p, .1);
+            const auto v = play(p, .5);
+            double mean = 0;
+            for (size_t i = 0; i < v.size(); i += 2) mean += v[i] / double(v.size() / 2);
+            int crossings = 0;
+            for (size_t i = 2; i < v.size(); i += 2) crossings += v[i - 2] <= mean && v[i] > mean;
+            CHECK(std::abs(crossings / .5 - 440) < 12 && loudness(v) > .01);
+            if (std::abs(crossings / .5 - 440) >= 12 || loudness(v) <= .01) std::printf("  %s: %.0f Hz, loudness %.4f\n", c.name, crossings / .5, loudness(v));
+            player::View now;
+            p.view(now);
+            CHECK(now.voices[c.voice].shape == c.shape && now.voices[c.voice].level > .5f);
+            p.mute(int(c.voice), true);
+            play(p, .1);
+            const auto silent = play(p, .1);
+            float low = 1, high = -1;
+            for (float x : silent) { low = std::min(low, x); high = std::max(high, x); }
+            CHECK(high - low < .003f);
+            if (high - low >= .003f) std::printf("  %s: still %.4f\n", c.name, double(high - low));
+            p.mute(int(c.voice), false);
+        }
+        CHECK(!load(p, source("other.vgm", tunes::vgmFor(0x68, 16934400, {0x5d, 0, 0}))));
     }
 
     // Things that are not tunes

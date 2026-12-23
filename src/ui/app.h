@@ -188,13 +188,12 @@ private:
     void drawSidVoice(Canvas&, Rect, int channel, bool live);
     void drawPaulaVoice(Canvas&, Rect, int channel, bool live);
     void drawSmallVoice(Canvas&, Rect, int channel, bool live);
-    int fmChip(int channel) const;
-    int fmVoices() const;
-    const ar::Part* samplesOf(int channel) const;
-    void drawFmVoice(Canvas&, Rect, int channel, bool live);
-    void drawFmWave(Canvas&, Rect, int channel);
+    const ar::Voice& arcadeVoice(int channel) const;
+    std::string arcadeName(int channel) const;
+    void drawArcadeVoice(Canvas&, Rect, int channel, bool live);
+    void drawArcadeWave(Canvas&, Rect, int channel);
     void drawAlgorithm(Canvas&, Rect, int channel);
-    void drawFmChip(Canvas&, bool live);
+    void drawArcadeChips(Canvas&, bool live);
     void joystick(Canvas&, double x, double y, double size);
     void logo(Canvas&, double x, double y, double size); // of the machine that plays, in a square
     void drawSidWave(Canvas&, Rect, int channel);

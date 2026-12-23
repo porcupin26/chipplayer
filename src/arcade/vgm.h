@@ -8,18 +8,18 @@
 namespace ar {
 
 constexpr double tickRate = 44100;      // VGM's own unit of time
-constexpr int opmVoices = 8, maxOpms = 2;
 
-enum class Kind : uint8_t { Ym2151, SegaPcm, Upd7759, Okim6258, Okim6295, K054539, C140, C219, K053260, Ga20 };
+enum class Kind : uint8_t { Ym2151, SegaPcm, Upd7759, Okim6258, Okim6295, K054539, C140, C219, K053260, Ga20,
+    Ym2612, Sn76489, Nes, HuC6280, GameBoy, Ym2610, Ym2203, Ym2608, Ay8910, Ym3812, Ym3526, Y8950, Ymf262, Ym2413, K051649 };
 
 struct Write {
     enum What : uint8_t { Register, Memory, Stream };
     uint32_t time;
     What what;
-    uint16_t reg;                       // or for the others, which of the part's `memory` or `streams`
+    uint16_t reg;                       // the second bank of a Yamaha chip from 0x100 on; or for the others, which of the part's `memory` or `streams`
     uint8_t value;
 };
-struct Memory { uint32_t size, start; std::vector<uint8_t> data; };
+struct Memory { uint8_t bank; uint32_t size, start; std::vector<uint8_t> data; };
 // A row of bytes that goes to one register at a steady rate, as samples do that a processor feeds to a chip
 struct Stream { uint8_t id; uint32_t from, count, step; bool backward, loop, stop; double rate; uint16_t reg; uint8_t bank; };
 
@@ -35,14 +35,13 @@ struct Part { // one chip
 
 struct Recording {
     std::string title, game, system, author, date, by; // UTF-8; empty when the file does not say
-    std::vector<Part> parts;            // the YM2151s first
+    std::vector<Part> parts;
     std::array<std::vector<uint8_t>, 64> banks; // for the streams
     uint32_t length = 0;                // ticks, to the end of the second time round
     uint32_t end = 0;                   // ticks that can be played
     bool loops = false;
     double gain = 1;                    // games differ a lot in how loud they are
     std::vector<std::string> silent;    // chips in the file that are not emulated
-    int opms() const { int n = 0; for (const auto& p : parts) n += p.kind == Kind::Ym2151; return n; }
 };
 
 const char* nameOf(Kind);

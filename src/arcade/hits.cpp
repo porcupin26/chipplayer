@@ -11,6 +11,7 @@ constexpr double unknown = .25 * tickRate; // for a sample that ends by a mark i
 }
 
 std::vector<Hit> hitsOf(const Recording& tune, const Part& p) {
+    if (p.kind < Kind::SegaPcm || p.kind > Kind::Ga20) return {}; // the others have voices to read: see voices.h
     struct Voice { bool on = false; double start = 0, until = 0; float pitch = 60; };
     std::array<Voice, 32> voices{};
     std::vector<Hit> hits;
@@ -70,7 +71,7 @@ std::vector<Hit> hitsOf(const Recording& tune, const Part& p) {
         const uint32_t before = r(w.reg);
         regs[w.reg] = w.value;
         switch (p.kind) {
-        case Kind::Ym2151: break;
+        default: break;
         case Kind::Okim6258:
             if (w.reg == 0x0c) rate = p.clock / dividers[w.value & 3];
             if (w.reg == 0 && w.value & 1) stop(0, at);

@@ -460,18 +460,7 @@ void Player::view(View& v) const {
         v.is8580 = sidConfig().is8580;
         for (size_t c = 0; c < 3; ++c) for (int i = 0; i < sr::voices; ++i) v.envelope[c][size_t(i)] = c == 0 && paired ? std::max(sids[0]->envelope(i), sids[1]->envelope(i)) : sids[c]->envelope(i);
     } else if (now && now->machine == Machine::Arcade) {
-        v.fmVibrato = board.vibrato();
-        v.fmTremolo = board.tremolo();
-        const int opms = now->arcade.opms();
-        for (size_t p = size_t(opms); p < now->arcade.parts.size() && p - size_t(opms) < v.chips.size(); ++p) v.chips[p - size_t(opms)] = board.loudness(int(p));
-        for (int c = 0; c < std::min(opms, ar::maxOpms); ++c) {
-            auto& f = v.fm[size_t(c)];
-            f.regs = board.registers(c);
-            for (int i = 0; i < ar::opmVoices; ++i) {
-                f.key[size_t(i)] = board.keyed(c, i);
-                for (int op = 0; op < ar::operators; ++op) f.level[size_t(i)][size_t(op)] = board.level(c, i, op);
-            }
-        }
+        for (int c = 0, n = std::min(board.count(), int(v.voices.size())); c < n; ++c) v.voices[size_t(c)] = board.voice(c);
     } else if (now) {
         v.led = output.isLed();
         const auto& slots = now->module.slots.slots;

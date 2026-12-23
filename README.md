@@ -1,6 +1,6 @@
 # ChipPlayer
 
-A player for the music of the Commodore 64, the Amiga and arcade machines, for Linux, Windows, macOS and Android. It shows what the sound chip is doing while a tune plays: waveforms, envelopes, samples, registers, and the notes to come.
+A player for the music of the Commodore 64, the Amiga, arcade machines and consoles, for Linux, Windows, macOS and Android. It shows what the sound chip is doing while a tune plays: waveforms, envelopes, samples, registers, and the notes to come.
 
 ![A SID tune](docs/c64.png)
 
@@ -10,7 +10,12 @@ A player for the music of the Commodore 64, the Amiga and arcade machines, for L
 
 - **C64:** `.sid` tunes, also for two and three SIDs. An emulated C64 runs the tune, and reSIDfp makes the sound.
 - **Amiga:** ProTracker, TFMX, Future Composer, SoundMon, JamCracker, AHX, David Whittaker, Jochen Hippel and many more. The original replayers run on an emulated Amiga.
-- **Arcade:** `.vgm` and `.vgz` files for the Yamaha YM2151, the FM chip of *Shinobi*, *OutRun* and many others, and for the chips that play drums, speech and instruments beside it or alone: Sega PCM, OKI M6258 (also of the Sharp X68000) and M6295, NEC uPD7759, Namco C140 and C219, Konami K053260 and K054539, and Irem GA20. Other chips in a file stay silent so far; **INFO** names them.
+- **Arcades, consoles and computers:** `.vgm` and `.vgz` files of the Mega Drive, Master System, NES, Game Boy, PC Engine, Neo Geo, MSX, PC-88 and PC-98, Sharp X1 and X68000, AdLib and Sound Blaster, and of arcade machines from Capcom, Data East, Irem, Konami, Namco, Sega, Taito and others. It knows these chips:
+  - FM: YM2151, YM2203, YM2413, YM2608, YM2610, YM2612, YM3526, YM3812, YMF262 and Y8950
+  - tones: SN76489, AY-3-8910, NES, Game Boy, HuC6280 and Konami's SCC
+  - samples: Sega PCM, OKI M6258 and M6295, uPD7759, C140, C219, K053260, K054539 and GA20
+
+  Other chips in a file stay silent; **INFO** names them. So do the drums inside the YM2608, whose samples belong to Yamaha, and the sound chip of the Famicom's disk system.
 - **Trackers on the PC:** XM, S3M, IT, MPTM, MED and others.
 
 It shares its engines and its look with the instruments [SidReaper](https://github.com/porcupin26/SidReaper) and [PaulaReaper](https://github.com/porcupin26/PaulaReaper).
@@ -63,7 +68,7 @@ On the remote, the arrows and OK move and select, Return goes back, and the chan
 
 Some formats keep their samples in a second file, such as `mdat.title` and `smpl.title`. Keep both in one folder. On Android, add both.
 
-**SERVER** lists tunes from a server. The address of `chipplayer.dsys.org` is typed in already: press **CONNECT** to browse and search the whole High Voltage SID Collection, a large collection of Amiga music, and tunes of arcade machines. It needs no token. The player does not contact it before that. With each request it tells the server its version and the system it runs on. You can enter another address instead, and a token if that server wants one. Any server that follows the [API](docs/server-api.md) will do; there is an [OpenAPI description](docs/openapi.yaml) as well. The token is kept as plain text in the player's settings file.
+**SERVER** lists tunes from a server. The address of `chipplayer.dsys.org` is typed in already: press **CONNECT** to browse and search the whole High Voltage SID Collection, a large collection of Amiga music, and tunes of arcade machines, consoles and computers. It needs no token. The player does not contact it before that. With each request it tells the server its version and the system it runs on. You can enter another address instead, and a token if that server wants one. Any server that follows the [API](docs/server-api.md) will do; there is an [OpenAPI description](docs/openapi.yaml) as well. The token is kept as plain text in the player's settings file.
 
 **INFO** shows what is known about the tune, and the names of its samples, where many musicians left a message.
 
@@ -76,7 +81,7 @@ Some formats keep their samples in a second file, such as `mdat.title` and `smpl
 - **STEREO**, for C64 tunes, works as in SidReaper. **DUAL SID** plays the tune on two chips, one on each side. **DETUNE**, **PULSE** and **CUTOFF** set how far they differ, **WIDTH** how far they are apart, and **L C R** on each voice where it plays. A tune written for two or three SIDs is in stereo already.
 - For Amiga modules, **WIDTH** sets how far left and right are apart. With four voices you can also drag each voice's **PAN**.
 - On a phone, **DUAL SID** and the place of each voice are on the player's screen as well, and **MORE** leads to the rest. On a phone or a TV, all stereo settings are under **INFO**, **STEREO...**. **PAN AS IN TUNE** there undoes your own panning.
-- An arcade tune that repeats is played twice and fades out.
+- A `.vgm` tune that repeats is played twice and fades out.
 - Files packed with ZIP, gzip, LHA or PowerPacker open directly.
 
 | Key | |
@@ -121,7 +126,7 @@ tizen package -t wgt -s ChipPlayer -o "$PWD/dist" -- "$PWD/dist/tizen"
 
 Add `-DCHIPPLAYER_BUNDLE_TUNES=OFF` to leave out the bundled tunes.
 
-GitHub Actions builds all but the TV app on every push, and publishes a release for every tag such as `v0.6.0`. The version is in `CMakeLists.txt`.
+GitHub Actions builds all but the TV app on every push, and publishes a release for every tag such as `v0.7.0`. The version is in `CMakeLists.txt`.
 
 ### Website
 

@@ -47,10 +47,7 @@ struct View {
     struct Port { bool active = false; int volume = 0, slot = -1; float period = 0, position = 0, pan = 0; };
     std::array<Port, pr::maxChannels> ports{};
     bool led = false, is8580 = false;
-    struct Fm { std::array<uint8_t, 256> regs{}; std::array<std::array<float, ar::operators>, ar::opmVoices> level{}; std::array<bool, ar::opmVoices> key{}; };
-    std::array<Fm, ar::maxOpms> fm{};
-    std::array<float, 16> chips{};      // how loud each of the arcade's other chips is
-    int fmVibrato = 0, fmTremolo = 0;   // depths of the first chip's slow oscillator; both are written to one register
+    std::array<ar::Voice, 64> voices{}; // of an arcade machine or a console
     bool stereo = false;                // the two traces differ
     float peak[2]{};
     float scope[2][scopeSize]{};
@@ -105,7 +102,7 @@ private:
     Settings set;
     std::atomic<bool> running{false}, over{false};
     std::atomic<double> place{0};
-    std::array<std::atomic<bool>, pr::maxChannels> silent{};
+    std::array<std::atomic<bool>, 64> silent{};
     float gain = 0;
 
     std::array<std::unique_ptr<sr::Chip>, 3> sids;

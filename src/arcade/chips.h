@@ -1,0 +1,20 @@
+// The sound chips themselves: Yamaha's by ymfm, the AY-3-8910 by our own code, the others by MAME's.
+#pragma once
+#include "arcade/vgm.h"
+#include <memory>
+
+namespace ar {
+class Chip {
+public:
+    static std::unique_ptr<Chip> of(const Part&);
+    virtual ~Chip() = default;
+    virtual void reset() = 0;
+    virtual void write(uint16_t reg, uint8_t value) = 0;
+    virtual void load(const Memory&) {}
+    virtual void sample(int32_t& left, int32_t& right) = 0; // about 16 bits
+    virtual void mute(uint32_t voices) = 0; // counted as in voices.h
+    virtual int mustRun(uint16_t, uint8_t) { return 0; } // samples before this write, or an earlier one is lost
+    virtual double fallen(int /*voice*/, int /*operator*/) const { return -1; } // decibels, of an FM envelope alone
+    double rate = 0;                    // may change while it plays
+};
+}

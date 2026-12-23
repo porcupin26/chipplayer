@@ -136,7 +136,7 @@ void App::drawHeader(Canvas& c) {
     const std::string title = shown ? shown->title : "ChipPlayer";
     std::string more;
     const auto add = [&](const std::string& s) { if (!s.empty()) more += (more.empty() ? "" : "  \xc2\xb7  ") + s; };
-    if (shown) { add(shown->author); add(shown->released); add(shown->format); } else more = "Tunes of the Commodore 64, the Amiga and the arcades";
+    if (shown) { add(shown->author); add(shown->released); add(shown->format); } else more = "Tunes of the C64, the Amiga, arcades and consoles";
     Color ink = t.muted;
     if (!message.empty()) { more = message; ink = orange; }
 
@@ -144,7 +144,7 @@ void App::drawHeader(Canvas& c) {
         logo(c, 14, c64() ? 14 : 9, c64() ? 35 : 44);
         const double x = c64() ? 50 : 68;
         c.text({x, 8, 230, 30}, "CHIPPLAYER", 27, t.cream, Font::Bold);
-        c.text({x + 1, 38, 230, 16}, !shown ? "SID, PAULA AND FM" : c64() ? "SOUND INTERFACE DEVICE" : arcade() ? "ARCADE FM SYNTHESIS" : "THE AMIGA'S SOUND CHIP", 11, t.muted, Font::Bold);
+        c.text({x + 1, 38, 230, 16}, !shown ? "SID, PAULA AND FM" : c64() ? "SOUND INTERFACE DEVICE" : arcade() ? "ARCADES AND CONSOLES" : "THE AMIGA'S SOUND CHIP", 11, t.muted, Font::Bold);
         if (platform.hasAbout()) {
             const Rect link{226, 36, 90, 20};
             c.text(link, "REPORT ABUSE", 11, orange, Font::Bold, Align::Right);
@@ -198,11 +198,13 @@ void App::drawStatus(Canvas& c) {
             if (row < 3) std::snprintf(text, sizeof text, "%d  %02X %02X %02X %02X %02X %02X %02X", row + 1, g[0], g[1], g[2], g[3], g[4], g[5], g[6]);
             else std::snprintf(text, sizeof text, "F  %02X %02X %02X %02X  E %02X%02X%02X", g[0], g[1], g[2], g[3], view.envelope[0][0], view.envelope[0][1], view.envelope[0][2]);
             c.text(r, text, size, t.voice[row], Font::Mono);
-        } else if (arcade()) { // key code, fraction and the way its operators are joined
-            const auto& g = view.fm[0].regs;
-            const auto one = [&](int v) { char part[24]; std::snprintf(part, sizeof part, "%d %02X %02X %02X", v + 1, g[size_t(0x28 + v)], g[size_t(0x30 + v)], g[size_t(0x20 + v)]); return std::string(part); };
-            c.text({r.x, r.y, w / 2, r.h}, one(row), size, t.voice[row], Font::Mono);
-            c.text({r.x + w / 2, r.y, w / 2, r.h}, one(row + 4), size, t.voice[row], Font::Mono);
+        } else if (arcade()) { // what the first eight voices play
+            for (int half = 0; half < 2; ++half) {
+                const int i = row + 4 * half;
+                if (i >= channels()) break;
+                std::snprintf(text, sizeof text, "%d %-4s %3d", i + 1, noteOf(i).c_str(), int(std::lround(levelOf(i) * 99)));
+                c.text({r.x + w / 2 * half, r.y, w / 2, r.h}, text, size, t.voice[row], Font::Mono);
+            }
         } else {
             const auto& p = view.ports[size_t(row)];
             if (p.active) std::snprintf(text, sizeof text, "%d  SMP %-3d PER %-5.0f VOL %d", row + 1, p.slot + 1, double(p.period), p.volume);
@@ -222,11 +224,11 @@ int App::channels() const {
 Rect App::cell(int i, bool& large) const {
     const int n = channels(), usual = theme().voices;
     const Rect a = voicesArea;
-    if (arcade() && shape == Shape::Wide && fmVoices() == ar::opmVoices) {
-        if (i >= ar::opmVoices) { large = true; return {}; } // these are in the panel of the chips
+    if (arcade() && shape == Shape::Wide && n <= 10) { // two columns, the first one filled first
         large = true;
-        const double w = (a.w - 6) / 2, h = (a.h + 6) / 4;
-        return {a.x + i / 4 * (w + 6), a.y + i % 4 * h, w, h - 6};
+        const int rows = std::max(2, (n + 1) / 2);
+        const double w = (a.w - 6) / 2, h = (a.h + 6) / rows;
+        return {a.x + i / rows * (w + 6), a.y + i % rows * h, w, h - 6};
     }
     if (shape == Shape::Wide && n <= usual) {
         large = true;
@@ -244,13 +246,7 @@ Rect App::cell(int i, bool& large) const {
 
 double App::levelOf(int i) const {
     if (c64()) return i < 9 ? view.envelope[size_t(i / 3)][size_t(i % 3)] / 255. : 0;
-    if (samplesOf(i)) { const size_t k = size_t(i - fmVoices()); return k < view.chips.size() ? view.chips[k] : 0; }
-    if (arcade()) {
-        const auto& f = view.fm[size_t(fmChip(i))];
-        float most = 0;
-        for (int op = 0; op < ar::operators; ++op) if (ar::isCarrier(f.regs[size_t(0x20 + i % ar::opmVoices)] & 7, op)) most = std::max(most, f.level[size_t(i % ar::opmVoices)][size_t(op)]);
-        return most;
-    }
+    if (arcade()) return arcadeVoice(i).level;
     const auto& p = view.ports[size_t(i)];
     return p.active ? p.volume / 64. : 0;
 }
@@ -261,8 +257,7 @@ std::string App::noteOf(int i) const {
         const int freq = r[0] | r[1] << 8;
         return freq && (r[4] & 0xf0) && levelOf(i) > .02 ? noteName(sidPitch(freq, shown->sid.info.ntsc)) : "";
     }
-    if (samplesOf(i)) return "";
-    if (arcade()) return levelOf(i) > .15 ? noteName(ar::opmPitch(view.fm[size_t(fmChip(i))].regs.data(), i % ar::opmVoices, shown->arcade.parts[size_t(fmChip(i))].clock)) : "";
+    if (arcade()) { const auto& v = arcadeVoice(i); return levelOf(i) > .15 && v.shape != ar::Voice::Noise && v.shape != ar::Voice::Sample ? noteName(v.pitch) : ""; }
     const auto& p = view.ports[size_t(i)];
     const auto& slots = shown->module.slots.slots;
     if (p.slot < 0 || size_t(p.slot) >= slots.size() || p.period <= 0 || !p.volume) return "";
@@ -270,7 +265,7 @@ std::string App::noteOf(int i) const {
 }
 
 void App::drawVoice(Canvas& c, int i, bool live) {
-    if (i >= pr::maxChannels) return;
+    if (i >= 64) return;
     bool large = false;
     const Rect r = cell(i, large);
     if (r.h < 12) return;
@@ -282,7 +277,7 @@ void App::drawVoice(Canvas& c, int i, bool live) {
         c.round({r.x, r.y, 4, r.h}, 2, color);
     }
     if (large && c64()) drawSidVoice(c, r, i, live);
-    else if (large && arcade()) drawFmVoice(c, r, i, live);
+    else if (large && arcade()) drawArcadeVoice(c, r, i, live);
     else if (large) drawPaulaVoice(c, r, i, live);
     else drawSmallVoice(c, r, i, live);
 }
@@ -528,13 +523,10 @@ void App::drawSmallVoice(Canvas& c, Rect r, int i, bool live) {
     }
     bar(c, {r.x + 8, r.bottom() - 11, label - 10, 5}, levelOf(i), t.groove, color);
     if (c64()) drawSidWave(c, box, i);
-    else if (const auto* p = samplesOf(i)) {
-        c.text({box.x + 8, box.y + 2, box.w - 16, std::min(box.h - 8, 24.)}, ar::nameOf(p->kind), 13, silent ? Color(t.dim) : color, Font::Bold);
-        bar(c, {box.x + 8, box.y + std::min(box.h - 10, 28.), box.w - 16, 6}, levelOf(i), t.groove, silent ? Color(t.dim) : color);
-        if (roomy) c.text({box.x + 2, box.bottom() + 5, box.w - 4, 16}, "Samples", 11.5, t.cream);
-    } else if (arcade()) {
-        drawFmWave(c, box, i);
-        if (roomy) c.text({box.x + 2, box.bottom() + 5, box.w - 4, 16}, "Algorithm " + std::to_string((view.fm[size_t(fmChip(i))].regs[size_t(0x20 + i % ar::opmVoices)] & 7) + 1), 11.5, t.cream);
+    else if (arcade()) {
+        drawArcadeWave(c, box, i);
+        if (roomy) c.text({box.x + 2, box.bottom() + 5, box.w - 4, 16}, arcadeName(i), 11.5, t.cream);
+        else c.text({box.x + 5, box.y + 1, box.w - 8, 12}, arcadeName(i), 9.5, Color(color.rgb, .8f), Font::Bold);
     } else {
         const auto& v = view.ports[size_t(i)];
         drawSample(c, box, v.slot, silent ? Color(t.dim) : color);
@@ -574,7 +566,7 @@ void App::drawSmallVoice(Canvas& c, Rect r, int i, bool live) {
 
 // --- the chip and what surrounds it ---------------------------------------------------------------------
 
-void App::drawChip(Canvas& c, bool live) { if (c64()) drawSidChip(c, live); else if (arcade()) drawFmChip(c, live); else drawPaulaChip(c, live); }
+void App::drawChip(Canvas& c, bool live) { if (c64()) drawSidChip(c, live); else if (arcade()) drawArcadeChips(c, live); else drawPaulaChip(c, live); }
 
 void App::drawSidChip(Canvas& c, bool live) {
     const auto& t = theme();
@@ -765,7 +757,7 @@ void App::drawRoll(Canvas& c) {
         c.fill({a.x, y, 4, h}, color);
         c.line(a.x, y, a.right(), y, Color(0x000000, .6f), 1);
         if (header > 50) {
-            c.text({a.x + 12, y, 76, h}, samplesOf(i) ? std::string(ar::nameOf(samplesOf(i)->kind)) : "VOICE " + std::to_string(i + 1), 10.5, silent ? Color(t.dim) : color, Font::Bold);
+            c.text({a.x + 12, y, 76, h}, arcade() ? arcadeName(i) : "VOICE " + std::to_string(i + 1), 10.5, silent ? Color(t.dim) : color, Font::Bold);
             c.text({a.x + 52, y, header - 58, h}, sounding, 10.5, t.cream, Font::Mono, Align::Right);
         } else c.text({a.x + 6, y, header - 8, h}, std::to_string(i + 1), 11, silent ? Color(t.dim) : color, Font::Bold, Align::Center);
     }
