@@ -99,7 +99,7 @@ private:
     bool dirty = true, moving = false;
     bool nudged = false;                        // only the cursor has moved, so the rest can stay
     Page page = Page::Tunes;
-    Rect header, scopeBox, statusBox, browser, tabs, voicesArea, chipArea, rollArea, transport;
+    Rect header, scopeBox, statusBox, browser, tabs, voicesArea, chipArea, stereoStrip, rollArea, transport;
 
     std::vector<Button> buttons;
     std::vector<Slider> sliders;
@@ -135,6 +135,7 @@ private:
     double messageUntil = 0;
 
     player::Settings settings;
+    bool fromPlayer = false;                    // where BACK leads from there
     bool stereoPage = false;                    // in place of the INFO tab
     bool repeat = false;
     int skipped = 0;                            // tunes in a row that could not be played
@@ -211,6 +212,7 @@ private:
     void stepper(Canvas&, Rect, const std::string& label, const std::string& text, std::function<void(int)>);
     void drawStereoPage(Canvas&, Rect in);
     void drawSidStereo(Canvas&, Rect);
+    void drawStereoStrip(Canvas&);             // the same for a phone, in one line
     bool ownStereo() const { return c64() && shown && shown->sid.info.chips > 1; } // a tune for several SIDs
     void knob(Canvas&, double cx, double cy, double radius, double value, double zero, Color, const std::string& label, const std::string& text);
     void rainbow(Canvas&, double x, double y, double size);

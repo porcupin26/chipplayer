@@ -113,7 +113,7 @@ void App::resize(int w, int h, double display) {
 }
 
 void App::layout() {
-    header = scopeBox = statusBox = browser = tabs = voicesArea = chipArea = rollArea = transport = {};
+    header = scopeBox = statusBox = browser = tabs = voicesArea = chipArea = stereoStrip = rollArea = transport = {};
     if (shape == Shape::Wide) {
         header = {0, 0, W, 64};
         statusBox = {W - 238, 8, 226, 50};
@@ -138,10 +138,11 @@ void App::layout() {
         const double half = (in.w - 6) / 2;
         scopeBox = {in.x, in.y, half, 50};
         statusBox = {in.x + half + 6, in.y, half, 50};
-        const double left = in.h - 56, chip = left > 420 ? 84 : 0, roll = std::clamp(left * .3, 70., 260.);
+        const double left = in.h - 56, chip = left > 420 ? 84 : 0, roll = std::clamp(left * (c64() ? .26 : .3), 70., 260.);
         rollArea = {in.x, in.bottom() - roll, in.w, roll};
-        if (chip > 0) chipArea = {in.x, rollArea.y - 6 - chip, in.w, chip};
-        const double end = (chip > 0 ? chipArea.y : rollArea.y) - 6;
+        double end = rollArea.y - 6;
+        if (c64() && left > 300) { stereoStrip = {in.x, end - 36, in.w, 36}; end -= 42; }
+        if (chip > 0) { chipArea = {in.x, end - chip, in.w, chip}; end -= chip + 6; }
         voicesArea = {in.x, in.y + 56, in.w, end - in.y - 56};
         return;
     }
@@ -156,6 +157,7 @@ void App::layout() {
     scopeBox = {x, in.y, q, 50};
     statusBox = {x + q + 6, in.y, q, 50};
     rollArea = {x, in.y + 56, half, in.h - 56};
+    if (c64() && in.h > 170) { stereoStrip = {x, rollArea.y, half, 36}; rollArea.y += 42; rollArea.h -= 42; }
 }
 
 // --- time --------------------------------------------------------------------------------------
@@ -434,7 +436,7 @@ void App::open(const std::vector<fs::path>& paths) {
 bool App::back() {
     if (focus != Field::None) { setFocus(Field::None); return true; }
     if (removing) { removing = false; touchUp(); return true; }
-    if (stereoPage && tab == Tab::Info) { stereoPage = false; touchUp(); return true; }
+    if (stereoPage && tab == Tab::Info) { stereoPage = false; if (fromPlayer) page = Page::Player; fromPlayer = false; touchUp(); return true; }
     if (shape != Shape::Wide && page == Page::Player) { page = Page::Tunes; touchUp(); return true; }
     if (tab != Tab::Info && !items.empty() && items[0].name == "..") { choose(0); return true; }
     if (tab == Tab::Server && !serverQuery.empty()) { search.clear(); listServer(serverPath); return true; }
@@ -684,6 +686,7 @@ void App::drawBase(Canvas& c) {
     if (scopeBox.w > 0) for (const auto& r : {scopeBox, statusBox}) { c.round(r, 3, theme().screen); c.frame(r, 3, theme().border); }
     if (voicesArea.w > 0) for (int i = 0; i < channels(); ++i) drawVoice(c, i, false);
     if (chipArea.w > 0) drawChip(c, false);
+    if (stereoStrip.w > 0) drawStereoStrip(c);
     drawTransport(c);
 }
 void App::drawLive(Canvas& c) {

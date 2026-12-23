@@ -651,6 +651,26 @@ void App::drawSidStereo(Canvas& c, Rect s) {
     dial(c, x + 3 * step, y, 18, d.width, 0, 1, pink, "WIDTH", number(d.width * 100) + "%", !d.on);
 }
 
+void App::drawStereoStrip(Canvas& c) {
+    const Rect s = stereoStrip;
+    panel(c, s);
+    if (ownStereo()) { c.text(s, "This tune is in stereo already", 11.5, theme().muted, Font::Regular, Align::Center); return; }
+    const double y = s.y + 6, h = s.h - 12, more = 56, dual = 76;
+    button(c, {s.x + 6, y, dual, h}, "DUAL SID", [this] { settings.dual.on = !settings.dual.on; changed(); }, settings.dual.on, pink);
+    button(c, {s.right() - more - 6, y, more, h}, "MORE", [this] { page = Page::Tunes; tab = Tab::Info; stereoPage = fromPlayer = true; listScroll = 0; });
+    const double x = s.x + dual + 12, step = (s.right() - more - 12 - x) / sr::voices;
+    for (int v = 0; v < sr::voices; ++v) { // big enough for a finger: each press goes on to the next place
+        const char* const names[] = {"LEFT", "BOTH", "RIGHT"};
+        const int side = int(settings.dual.side[size_t(v)]);
+        button(c, {x + v * step, y, step - 6, h}, std::to_string(v + 1) + " " + names[side], [this, v, side] {
+            const int next = side == 1 ? 0 : side == 0 ? 2 : 1;
+            settings.dual.side[size_t(v)] = player::Side(next);
+            if (next != 1) settings.dual.on = true;
+            changed();
+        }, settings.dual.on && side != 1, theme().voice[v]);
+    }
+}
+
 void App::drawPaulaChip(Canvas& c, bool live) {
     const auto& t = theme();
     const bool wide = shape == Shape::Wide;

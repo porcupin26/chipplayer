@@ -176,7 +176,7 @@ void App::drawStereoPage(Canvas& c, Rect in) {
     Rect r{in.x + 8, in.y + 8, w, std::min(h, step - 2)};
     const auto number = [](double v) { return std::to_string(int(std::lround(v))); };
     listArea = {};
-    screenButton(c, {r.x, r.y, 70, r.h}, "BACK", [this] { stereoPage = false; });
+    screenButton(c, {r.x, r.y, 70, r.h}, "BACK", [this] { stereoPage = false; if (fromPlayer) page = Page::Player; fromPlayer = false; });
     const auto row = [&](const std::string& label, double& value, double by, double high, const std::string& text) {
         r.y += step;
         stepper(c, r, label, text, [this, v = &value, by, high](int way) { *v = std::clamp(std::round(*v / by + way) * by, 0., high); changed(); });
@@ -258,7 +258,7 @@ void App::drawInfo(Canvas& c, Rect in) {
     screenButton(c, {x + 106, y, 34, h}, "+", [=] { change(settings.endless >= 60 ? 60 : 30); });
     if (platform.hasAbout()) screenButton(c, {in.right() - 78, y, 70, h}, "ABOUT", [this] { platform.about(); });
     y += h + 6;
-    screenButton(c, {x, y, w, h}, "STEREO...", [this] { stereoPage = true; listScroll = 0; });
+    screenButton(c, {x, y, w, h}, "STEREO...", [this] { stereoPage = true; fromPlayer = false; listScroll = 0; });
     y += h + 8;
     c.line(in.x + 4, y, in.right() - 4, y, t.border);
     y += 4;

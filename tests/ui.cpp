@@ -129,6 +129,18 @@ int main(int argc, char** argv) {
             app.choose(3);
             CHECK(wait(app, [&] { return player.current() && player.current()->machine == player::Machine::C64; }));
         }
+        { // the same on a phone, upright
+            app.resize(1080, 2340, 1080 / 390.);
+            app.showPlayer();
+            app.tick(now());
+            app.paint();
+            const auto was = player.settings();
+            double at = 0;
+            for (double y = 300; y < 2000 && !at; y += 12) { app.mouseDown(130, y); app.mouseUp(); app.tick(now()); app.paint(); if (player.settings().dual.on != was.dual.on) at = y; }
+            CHECK(at > 0);
+            app.mouseDown(130, at); app.mouseUp();
+            CHECK(player.settings().dual.on == was.dual.on);
+        }
         { // DUAL SID, by its button, and a later start knows it
             app.resize(1320, 850, 1);
             app.tick(now());
