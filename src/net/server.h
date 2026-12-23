@@ -28,7 +28,7 @@ struct Listing {
     std::string next;                 // where the list goes on, or empty
     bool more = false;                // it continues one that came before
 };
-struct ServerInfo { std::string name; bool search = false; 
+struct ServerInfo { std::string name; bool search = false;
     std::vector<std::string> filters; // where a search can look: title, author
     struct Format { std::string name, detail; };
     std::vector<Format> formats;      // what a search can be limited to

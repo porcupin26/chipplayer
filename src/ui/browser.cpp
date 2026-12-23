@@ -286,6 +286,7 @@ void App::drawInfo(Canvas& c, Rect in) {
     y += h + 6;
     screenButton(c, {x, y, w, h}, "STEREO...", [this] { stereoPage = true; fromPlayer = false; listScroll = 0; });
     y += h + 8;
+    if (shown) { line("ChipPlayer " CHIPPLAYER_VERSION, t.text); y += 5; }
     c.line(in.x + 4, y, in.right() - 4, y, t.border);
     y += 4;
 
