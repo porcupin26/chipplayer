@@ -11,7 +11,7 @@ constexpr double unknown = .25 * tickRate; // for a sample that ends by a mark i
 }
 
 std::vector<Hit> hitsOf(const Recording& tune, const Part& p) {
-    if (p.kind == Kind::Dac) { // nobody says where a sample begins, but it can be heard
+    if (isRow(p.kind)) { // nobody says where a sample begins, but it can be heard
         std::vector<Hit> heard;
         const auto& b = tune.banks[0];
         const auto step = size_t(p.clock / 50);

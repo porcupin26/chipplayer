@@ -219,4 +219,61 @@ inline std::vector<uint8_t> sap(bool two = false) {
     if (two) { poke(0xd21f, 3); poke(0xd210, 35); poke(0xd211, 0xaf); }
     return v;
 }
+
+// The Spectrum: a program that plays A4 on the sound chip in song 1, and with the beeper in song 2
+inline std::vector<uint8_t> ay() {
+    std::vector<uint8_t> v{'Z', 'X', 'A', 'Y', 'E', 'M', 'U', 'L', 0, 3, 0, 0};
+    const auto word = [&](int n) { v.push_back(uint8_t(n >> 8)); v.push_back(uint8_t(n)); };
+    const auto point = [&](size_t from, size_t to) { v[from] = uint8_t((to - from) >> 8); v[from + 1] = uint8_t(to - from); };
+    const auto text = [&](const char* t) { for (; *t; ++t) v.push_back(uint8_t(*t)); v.push_back(0); };
+    word(0); word(0); v.push_back(1); v.push_back(0); word(0);
+    point(18, v.size());
+    const size_t songs = v.size();
+    for (int i = 0; i < 4; ++i) word(0);
+    point(12, v.size()); text("Somebody");
+    for (int song : {0, 1}) {
+        point(songs + size_t(song) * 4, v.size()); text(song ? "Beeps" : "Test tone");
+        const size_t at = v.size();
+        point(songs + size_t(song) * 4 + 2, at);
+        for (int n : {0, 0, 100, 0, 0}) word(n);         // channels, length, fade, registers
+        word(0); word(0);                                   // where the points and the blocks are
+        point(at + 10, v.size()); word(0xf000); word(0x8000); word(song ? 0 : 0x8001 + 100);
+        point(at + 12, v.size()); word(0x8000); word(128); word(6); word(0);
+        const size_t code = v.size();
+        v[code - 4] = 0; v[code - 3] = 4;                   // counted from itself
+        if (!song) {
+            for (int c : {0, 0xfc, 1, 0, 7, 0x3e, 8, 15}) {  // LD BC,FFFD; LD A,n; OUT (C),A; or BFFD
+                static bool value = false;
+                for (int b : {0x01, 0xfd, value ? 0xbf : 0xff, 0x3e, c, 0xed, 0x79}) v.push_back(uint8_t(b));
+                value = !value;
+            }
+        } else for (int b : {0xf3, 0x3e, 0x10, 0xd3, 0xfe, 0xee, 0x10, 0x01, 117, 0, 0x0b, 0x57, 0x78, 0xb1, 0x7a, 0x20, 0xf9, 0x18, 0xf0}) v.push_back(uint8_t(b));
+        while (v.size() < code + 128) v.push_back(0xc9);
+    }
+    return v;
+}
+// Two calls of the player for each row: a tune of Sound Tracker with one long A4
+inline std::vector<uint8_t> stc() {
+    std::vector<uint8_t> v(0x1b, ' ');
+    v[0] = 2;
+    const auto point = [&](size_t at) { v[at] = uint8_t(v.size()); v[at + 1] = uint8_t(v.size() >> 8); };
+    v.push_back(1);                                          // sample 1: loud, no noise
+    for (int i = 0; i < 32; ++i) v.insert(v.end(), {15, 0x80, 0});
+    v.insert(v.end(), {1, 31});
+    point(1); v.insert(v.end(), {0, 1, 0});                  // one position, pattern 1
+    point(3); v.insert(v.end(), 0x21, 0);
+    point(5);
+    const size_t patterns = v.size();
+    v.insert(v.end(), {1, 0, 0, 0, 0, 0, 0, 255});
+    point(patterns + 1); v.insert(v.end(), {0xe0, 0x61, 0x70, 47, 255});
+    point(patterns + 3); v.insert(v.end(), {0xe0, 0x80, 255});
+    point(patterns + 5); v.insert(v.end(), {0xe0, 0x80, 255});
+    return v;
+}
+inline std::vector<uint8_t> psg() {
+    std::vector<uint8_t> v{'P', 'S', 'G', 0x1a};
+    v.resize(16);
+    v.insert(v.end(), {255, 0, 0xfc, 1, 0, 7, 0x3e, 8, 15, 0xfe, 25, 0xfd});
+    return v;
+}
 }

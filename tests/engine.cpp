@@ -218,8 +218,20 @@ int main() {
             CHECK(std::abs(s->length - 2) < .01 && s->channels.size() == (two ? 8 : 4) && !s->channels[0].notes.empty() && std::abs(s->channels[0].notes[0].pitch - 69) < .1);
             CHECK(near(hear(0), 440) && near(hear(1), two ? 880 : 440));
         }
+        // The Spectrum
+        CHECK(load(p, source("test.ay", tunes::ay())));
+        if (const auto s = p.current()) {
+            CHECK(s->title == "Test tone" && s->author == "Somebody" && s->songs == 2 && s->format == "AY-3-8910" && std::abs(s->length - 2 - player::fadeSeconds) < .01);
+            CHECK(!s->channels[0].notes.empty() && std::abs(s->channels[0].notes[0].pitch - 69) < .1 && near(hear(0), 440));
+        }
+        CHECK(load(p, source("test.ay", tunes::ay()), 2));
+        if (const auto s = p.current()) CHECK(s->title == "Beeps" && s->format == "Beeper" && s->channels.size() == 1 && s->channels[0].notes.size() == 1 && near(hear(0), 440));
+        CHECK(load(p, source("test.stc", tunes::stc())));
+        if (const auto s = p.current()) CHECK(s->format == "AY-3-8910" && std::abs(s->length - 64 * 2 / 50. - player::fadeSeconds) < .01 && std::abs(s->channels[0].notes[0].pitch - 69) < .1 && s->channels[1].notes.empty() && near(hear(0), 440));
+        CHECK(load(p, source("test.psg", tunes::psg())));
+        if (const auto s = p.current()) CHECK(s->ended && std::abs(s->length - 2.02) < .01 && near(hear(0), 440));
         uint32_t seed = 9;
-        for (const auto& [name, whole] : {std::pair{"a.ym", tunes::ym()}, {"a.ym", tunes::lha(tunes::ym())}, {"a.sndh", tunes::sndh()}, {"a.sndh", tunes::ice(tunes::sndh())}, {"a.sap", tunes::sap()}})
+        for (const auto& [name, whole] : {std::pair{"a.ym", tunes::ym()}, {"a.ym", tunes::lha(tunes::ym())}, {"a.sndh", tunes::sndh()}, {"a.sndh", tunes::ice(tunes::sndh())}, {"a.sap", tunes::sap()}, {"a.ay", tunes::ay()}, {"a.stc", tunes::stc()}, {"a.psg", tunes::psg()}})
             for (int i = 0; i < 60; ++i) {
                 auto m = whole;
                 for (int k = 0; k < 4; ++k) { seed = seed * 1664525 + 1013904223; m[(seed >> 8) % m.size()] = uint8_t(seed >> 4); }

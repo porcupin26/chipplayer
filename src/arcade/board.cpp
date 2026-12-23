@@ -11,7 +11,7 @@ public:
     Line(const Recording& r, const Part& p) : tune(&r), part(&p) {
         chip = Chip::of(p);
         const auto k = p.kind;
-        samples = k == Kind::SegaPcm || k == Kind::Upd7759 || k == Kind::Okim6258 || k == Kind::Okim6295 || k == Kind::K054539 || k == Kind::C140 || k == Kind::C219 || k == Kind::K053260 || k == Kind::Ga20 || k == Kind::Pwm || k == Kind::Dac;
+        samples = k == Kind::SegaPcm || k == Kind::Upd7759 || k == Kind::Okim6258 || k == Kind::Okim6295 || k == Kind::K054539 || k == Kind::C140 || k == Kind::C219 || k == Kind::K053260 || k == Kind::Ga20 || k == Kind::Pwm || isRow(k);
         voices = Reader::of(r, p);
         gain = float(r.gain * p.volume * .5 / 32768);
         if (chip->rate < 100) chip->rate = tickRate;
@@ -165,7 +165,7 @@ private:
         const size_t at = s.from + size_t(s.backward ? s.count - 1 - r.done : r.done) * s.step;
         if (at < bank.size()) {
             const auto low = uint8_t(s.reg);
-            if (part->kind == Kind::Dac) {
+            if (isRow(part->kind)) {
                 if (at + 1 < bank.size()) chip->write(0, uint16_t(bank[at] | bank[at + 1] << 8));
             } else if (part->kind == Kind::Pwm) { // 12 bits in two bytes, the low one first
                 if (at + 1 < bank.size()) chip->write(uint16_t(s.reg & 15), uint16_t((bank[at] | bank[at + 1] << 8) & 0xfff));
@@ -236,7 +236,9 @@ void Board::open(const Recording* r) {
     seek(0);
 }
 void Board::extend(const Recording* r, uint32_t tick) {
-    if (!tune || !r || r->parts.size() < lines.size()) { open(r); seek(tick); return; }
+    bool same = tune && r && r->parts.size() >= lines.size();
+    for (size_t i = 0; same && i < lines.size(); ++i) same = lines[i]->part->kind == r->parts[i].kind && lines[i]->part->clock == r->parts[i].clock;
+    if (!same) { open(r); seek(tick); return; }
     for (size_t i = 0; i < lines.size(); ++i) lines[i]->move(*r, r->parts[i]);
     for (size_t i = lines.size(); i < r->parts.size(); ++i) { lines.push_back(std::make_unique<Line>(*r, r->parts[i])); lines.back()->seek(tick); }
     tune = r;

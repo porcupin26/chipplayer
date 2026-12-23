@@ -177,20 +177,10 @@ private:
     }
 };
 
+// The same alone, in an Atari ST, a ZX Spectrum and others. Some tunes move the volume, or start the envelope anew, so fast that this makes the tone.
 class AyAlone final : public Reader {
 public:
-    AyAlone(const Part& p) { ay.clock = p.how[1] & 0x10 && p.how[0] & 0x10 ? p.clock / 2 : p.clock; }
-    int count() const override { return 3; }
-    void write(uint16_t reg, uint16_t wide) override {const auto value = uint8_t(wide);  if (reg < 16) ay.r[reg] = value; }
-    Voice voice(int v) const override { return ay.voice(v, "PSG"); }
-private:
-    Ay ay;
-};
-
-// The same in an Atari ST. Its tunes move the volume, or start the envelope anew, so fast that this makes the tone.
-class AtariVoices final : public Reader {
-public:
-    explicit AtariVoices(double c) { ay.clock = c; }
+    explicit AyAlone(const Part& p) { ay.clock = p.kind == Kind::Ay8910 && p.how[1] & 0x10 && p.how[0] & 0x10 ? p.clock / 2 : p.clock; }
     int count() const override { return 3; }
     void write(uint16_t reg, uint16_t wide) override {
         if (reg >= 16) return;
@@ -917,8 +907,7 @@ std::unique_ptr<Reader> Reader::of(const Recording&, const Part& p) {
     switch (p.kind) {
     case Kind::Ym2151: return std::make_unique<Opm>(p.clock);
     case Kind::Ym2612: case Kind::Ym2610: case Kind::Ym2203: case Kind::Ym2608: return std::make_unique<Opn>(p);
-    case Kind::AtariSt: return std::make_unique<AtariVoices>(p.clock);
-    case Kind::Ay8910: return std::make_unique<AyAlone>(p);
+    case Kind::AtariSt: case Kind::Ay8910: return std::make_unique<AyAlone>(p);
     case Kind::Ym3812: case Kind::Ym3526: case Kind::Y8950: case Kind::Ymf262: return std::make_unique<Opl>(p);
     case Kind::Ym2413: return std::make_unique<Opll>(p.clock);
     case Kind::Sn76489: return std::make_unique<Sn>(p.clock);

@@ -106,6 +106,7 @@ const char* nameOf(Kind k) {
     if (k == Kind::C219) return "C219";
     if (k == Kind::AtariSt) return "YM2149";
     if (k == Kind::Dac) return "Samples";
+    if (k == Kind::Beeper) return "Beeper";
     for (const auto& c : chips) if (c.kind == int(k)) return c.name;
     return "";
 }

@@ -18,6 +18,7 @@ A player for the music of the Commodore 64, the Amiga, arcade machines and conso
   Other chips in a file stay silent; **INFO** names them. So do the drums inside the YM2608, whose samples belong to Yamaha, and the sound chip of the Famicom's disk system. QSound plays in ordinary stereo, without the filters that move a sound around the head: their tables belong to Capcom.
 - **Atari ST:** `.sndh` programs, which run on an emulated ST, with their SID voices, sync-buzzer and samples, also on the STE's sound channel; and `.ym` files.
 - **Atari 8-bit:** `.sap` programs for one or two Pokeys, and the files of its trackers (`.rmt`, `.tmc`, `.tm2`, `.cmc`, `.mpt`, `.dlt` and others).
+- **ZX Spectrum and Amstrad CPC:** `.ay` programs for the sound chip and for the beeper, the files of the trackers (`.pt1`, `.pt2`, `.pt3`, `.stc`, `.stp`, `.asc`, `.sqt`, `.psc`), also for two sound chips, and `.vtx` and `.psg` files.
 - **Trackers on the PC:** XM, S3M, IT, MPTM, MED and others.
 
 It shares its engines and its look with the instruments [SidReaper](https://github.com/porcupin26/SidReaper) and [PaulaReaper](https://github.com/porcupin26/PaulaReaper).

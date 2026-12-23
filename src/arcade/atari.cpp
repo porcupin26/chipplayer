@@ -549,16 +549,8 @@ struct Codes { // Huffman's, from their lengths alone
 };
 }
 
-Bytes unpackLha(const Bytes& d) {
-    if (d.size() < 24 || d[2] != '-' || d[3] != 'l' || d[4] != 'h' || d[6] != '-') return {};
-    const auto little = [&](size_t at, int n) { uint32_t v = 0; while (n-- > 0) v = v << 8 | (at + size_t(n) < d.size() ? d[at + size_t(n)] : 0); return v; };
-    const int method = d[5] - '0', level = d[20];
-    const size_t size = little(11, 4);
-    size_t at = level == 2 ? little(0, 2) : d[0] + 2u;
-    if (level == 1) for (size_t extra = little(at - 2, 2); extra && at < d.size(); extra = little(at - 2, 2)) at += extra;
-    if (level > 2 || !size || size > largest || at >= d.size()) return {};
-    if (!method) return at + size <= d.size() ? Bytes(d.begin() + std::ptrdiff_t(at), d.begin() + std::ptrdiff_t(at + size)) : Bytes{};
-    if (method < 4 || method > 7) return {};
+Bytes unpackLh(const Bytes& d, size_t at, size_t size, int method) {
+    if (method < 4 || method > 7 || !size || size > largest || at >= d.size()) return {};
     const int places = method == 4 ? 13 : method == 5 ? 14 : method == 6 ? 16 : 17, placeBits = method < 6 ? 4 : 5;
     Bits b{d, at, d.size()}; // the size that the header gives is sometimes wrong
     Codes letters, far, small;
@@ -607,6 +599,18 @@ Bytes unpackLha(const Bytes& d) {
         for (int n = c - 253; n > 0 && out.size() < size; --n) out.push_back(size_t(p) < out.size() ? out[out.size() - size_t(p) - 1] : ' ');
     }
     return out.size() == size ? out : Bytes{};
+}
+
+Bytes unpackLha(const Bytes& d) {
+    if (d.size() < 24 || d[2] != '-' || d[3] != 'l' || d[4] != 'h' || d[6] != '-') return {};
+    const auto little = [&](size_t at, int n) { uint32_t v = 0; while (n-- > 0) v = v << 8 | (at + size_t(n) < d.size() ? d[at + size_t(n)] : 0); return v; };
+    const int method = d[5] - '0', level = d[20];
+    const size_t size = little(11, 4);
+    size_t at = level == 2 ? little(0, 2) : d[0] + 2u;
+    if (level == 1) for (size_t extra = little(at - 2, 2); extra && at < d.size(); extra = little(at - 2, 2)) at += extra;
+    if (level > 2 || !size || size > largest || at >= d.size()) return {};
+    if (!method) return at + size <= d.size() ? Bytes(d.begin() + std::ptrdiff_t(at), d.begin() + std::ptrdiff_t(at + size)) : Bytes{};
+    return unpackLh(d, at, size, method);
 }
 
 // --- which one is it -------------------------------------------------------------------------------------
