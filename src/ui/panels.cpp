@@ -136,7 +136,7 @@ void App::drawHeader(Canvas& c) {
     const std::string title = shown ? shown->title : "ChipPlayer";
     std::string more;
     const auto add = [&](const std::string& s) { if (!s.empty()) more += (more.empty() ? "" : "  \xc2\xb7  ") + s; };
-    if (shown) { add(shown->author); add(shown->released); add(shown->format); } else more = "Tunes of the C64, the Amiga, arcades, consoles and computers";
+    if (shown) { add(shown->author); add(shown->released); add(shown->format); } else more = "Tunes of computers, consoles and arcades";
     Color ink = t.muted;
     if (!message.empty()) { more = message; ink = orange; }
 
