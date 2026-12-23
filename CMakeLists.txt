@@ -128,7 +128,7 @@ target_compile_options(ymfm PRIVATE -w)
 
 # --- MAME: chips that play samples ----------------------------------------------------------------------
 file(GLOB mame_sources CONFIGURE_DEPENDS third_party/mame-chips/emu/cores/*.c)
-add_library(mame STATIC ${mame_sources})
+add_library(mame STATIC ${mame_sources} third_party/mame-chips/qsound.cpp)
 target_compile_options(mame PRIVATE -w)
 if(NOT WIN32)
   target_link_libraries(mame PUBLIC m)

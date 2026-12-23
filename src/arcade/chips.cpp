@@ -1,4 +1,5 @@
 #include "arcade/chips.h"
+#include "mame-chips/qsound.h"
 #include "ymfm/ymfm_opl.h"
 #include "ymfm/ymfm_opm.h"
 #include "ymfm/ymfm_opn.h"
@@ -9,6 +10,17 @@
 #include <vector>
 extern "C" {
 #include "mame-chips/emu/cores/c140.h"
+#include "mame-chips/emu/cores/c352.h"
+#include "mame-chips/emu/cores/es5503.h"
+#include "mame-chips/emu/cores/multipcm.h"
+#include "mame-chips/emu/cores/pokey.h"
+#include "mame-chips/emu/cores/pwm.h"
+#include "mame-chips/emu/cores/rf5c68.h"
+#include "mame-chips/emu/cores/saa1099_mame.h"
+#include "mame-chips/emu/cores/vsu.h"
+#include "mame-chips/emu/cores/x1_010.h"
+#include "mame-chips/emu/cores/ymf271.h"
+#include "mame-chips/emu/cores/ymz280b.h"
 #include "mame-chips/emu/cores/c219.h"
 #include "mame-chips/emu/cores/c6280_mame.h"
 #include "mame-chips/emu/cores/gb_mame.h"
@@ -56,13 +68,14 @@ public:
         every = std::max(1, int(std::ceil(rate / fm - .01)));
     }
     void reset() override { restart(); regs.fill(0); pressed = 0; }
-    void write(uint16_t reg, uint8_t value) override {
+    void write(uint16_t reg, uint16_t wide) override {
+        const auto value = uint8_t(wide);
         if (reg < regs.size()) regs[reg] = value;
         if (const int key = keyOf(reg, value); key >= 0) pressed |= 1u << key;
         send(reg, silenced(reg, value));
     }
     // The chip looks at the keys once for each sample. A key let go and struck again in between would not be noticed.
-    int mustRun(uint16_t reg, uint8_t value) override { const int key = keyOf(reg, value); return key >= 0 && pressed >> key & 1 ? every : 0; }
+    int mustRun(uint16_t reg, uint16_t value) override { const int key = keyOf(reg, uint8_t(value)); return key >= 0 && pressed >> key & 1 ? every : 0; }
     void load(const Memory& m) override {
         auto& rom = link.roms[m.bank & 1];
         if (rom.size() < m.size) rom.resize(m.size);
@@ -176,7 +189,8 @@ public:
         for (int i = 0; i < 32; ++i) levels[size_t(i)] = i < (fine ? 1 : 2) ? 0 : float(std::pow(10., -(31 - (fine ? i : i | 1)) * 1.5 / 20));
     }
     void reset() override { r.fill(0); r[7] = 0xff; for (auto& c : count) c = 0; out.fill(1); noise = 1; noiseCount = 0; step = 0; stepCount = 0; }
-    void write(uint16_t reg, uint8_t value) override {
+    void write(uint16_t reg, uint16_t wide) override {
+        const auto value = uint8_t(wide);
         if (reg >= 16) return;
         r[reg] = value;
         if (reg == 13) { step = 0; stepCount = 0; }
@@ -230,7 +244,7 @@ public:
     }
     ~Nes() override { if (chip) device_stop_nesapu(chip); }
     void reset() override { if (chip) device_reset_nesapu(chip); }
-    void write(uint16_t reg, uint8_t value) override { if (chip && reg < 0x18) nes_apu_write(chip, uint8_t(reg), value); }
+    void write(uint16_t reg, uint16_t wide) override {const auto value = uint8_t(wide);  if (chip && reg < 0x18) nes_apu_write(chip, uint8_t(reg), value); }
     void load(const Memory& m) override {
         for (size_t i = 0; i < m.data.size(); ++i) if (const size_t at = m.start + i; at < memory.size()) memory[at] = m.data[i];
     }
@@ -246,6 +260,35 @@ private:
     std::vector<uint8_t> memory;
     void* chip = nullptr;
     float soft = 0, by = 1;
+};
+
+// --- QSound --------------------------------------------------------------------------------------------------
+
+class Capcom final : public Chip {
+public:
+    explicit Capcom(const Part& p) : old(p.how[0]) { rate = p.clock / 2 / 1248; dsp.reset(); }
+    void reset() override { dsp.reset(); starts.fill(0); speeds.fill(0); }
+    void write(uint16_t reg, uint16_t value) override {
+        if (reg > 0xff) return;
+        const size_t v = reg >> 3;
+        // The players that made the old recordings began a note when its speed came, or its phase.
+        if (old && reg < 0x80) {
+            if ((reg & 7) == 1) starts[v] = value;
+            if ((reg & 7) == 2) { if (!speeds[v] && value) dsp.write(uint8_t(v << 3 | 1), starts[v]); speeds[v] = value; }
+            if ((reg & 7) == 3) dsp.write(uint8_t(v << 3 | 1), starts[v]);
+        }
+        dsp.write(uint8_t(reg), value);
+    }
+    void load(const Memory& m) override {
+        if (dsp.rom.size() < m.size) dsp.rom.resize(m.size);
+        if (m.start < dsp.rom.size()) std::copy_n(m.data.begin(), std::min<size_t>(m.data.size(), dsp.rom.size() - m.start), dsp.rom.begin() + std::ptrdiff_t(m.start));
+    }
+    void sample(int32_t& left, int32_t& right) override { dsp.sample(left, right); }
+    void mute(uint32_t voices) override { dsp.silent = voices | (voices >> 16 & 1 ? 7u << 16 : 0); }
+private:
+    QSound dsp;
+    bool old;
+    std::array<uint16_t, 16> starts{}, speeds{};
 };
 
 // --- MAME's --------------------------------------------------------------------------------------------------
@@ -268,6 +311,17 @@ public:
         case Kind::HuC6280: def = &devDef_C6280_MAME; break;
         case Kind::GameBoy: def = &devDef_GB_MAME; break;
         case Kind::K051649: def = sndDev_K051649.cores[0]; break;
+        case Kind::C352: def = sndDev_C352.cores[0]; break;
+        case Kind::Rf5c68: case Kind::Rf5c164: def = &devDef_RF5C68_MAME; break;
+        case Kind::Ymz280b: def = sndDev_YMZ280B.cores[0]; break;
+        case Kind::Ymf271: def = sndDev_YMF271.cores[0]; break;
+        case Kind::MultiPcm: def = sndDev_YMW258.cores[0]; break;
+        case Kind::X1010: def = sndDev_X1_010.cores[0]; break;
+        case Kind::Vsu: def = sndDev_VBoyVSU.cores[0]; break;
+        case Kind::Saa1099: def = &devDef_SAA1099_MAME; break;
+        case Kind::Es5503: def = sndDev_ES5503.cores[0]; break;
+        case Kind::Pokey: def = sndDev_Pokey.cores[0]; break;
+        case Kind::Pwm: def = sndDev_32X_PWM.cores[0]; break;
         default: return;
         }
         DEV_GEN_CFG plain{0, DEVRI_SRMODE_NATIVE, p.how[0], uint32_t(std::lround(p.clock)), 44100};
@@ -280,7 +334,7 @@ public:
         const DEV_GEN_CFG* how = kind == Kind::Sn76489 ? &sn._genCfg : kind == Kind::SegaPcm ? &sega._genCfg : kind == Kind::Okim6258 ? &oki._genCfg : &plain;
         DEV_INFO info{};
         if (def->Start(how, &info)) return;
-        chip = info.dataPtr->chipInf;
+        chip = info.dataPtr; // stands first in the state of every chip
         loaded = kind == Kind::Upd7759 && p.how[0]; // Sega feeds it byte by byte, so it has no memory
         rate = info.sampleRate;
         for (const auto* f = def->rwFuncs; f && f->funcPtr; ++f) {
@@ -289,21 +343,43 @@ public:
             if (f->funcType == (RWF_MEMORY | RWF_WRITE) && f->rwType == DEVRW_MEMSIZE) resize = reinterpret_cast<DEVFUNC_WRITE_MEMSIZE>(f->funcPtr);
             if (f->funcType == (RWF_MEMORY | RWF_WRITE) && f->rwType == DEVRW_BLOCK) fill = reinterpret_cast<DEVFUNC_WRITE_BLOCK>(f->funcPtr);
         }
+        for (const auto* f = def->rwFuncs; f && f->funcPtr; ++f) {
+            if (f->funcType == (RWF_REGISTER | RWF_WRITE) && f->rwType == DEVRW_A8D16) writeWide = reinterpret_cast<void (*)(void*, UINT8, UINT16)>(f->funcPtr);
+            if (f->funcType == (RWF_REGISTER | RWF_WRITE) && f->rwType == DEVRW_A16D16) writeWidest = reinterpret_cast<void (*)(void*, UINT16, UINT16)>(f->funcPtr);
+            if (f->funcType == (RWF_MEMORY | RWF_WRITE) && f->rwType == DEVRW_A16D8) poke = reinterpret_cast<DEVFUNC_WRITE_A16D8>(f->funcPtr);
+        }
+        if (kind == Kind::Rf5c68 || kind == Kind::Rf5c164) size = 0x10000;
+        if (kind == Kind::Es5503) size = 0x20000;
+        if (size) loaded = true;
+        if (kind == Kind::Pokey) { together = 16; rate /= together; } // one for each cycle is more than anybody can hear
         // The chips keep pointers into their memory, so it gets its size once and for all, enough for every block of the file.
-        for (const auto& m : p.memory) size = std::max(size, m.size);
+        if (resize) for (const auto& m : p.memory) size = std::max(size, m.size);
         if (size && resize) { uint32_t whole = 1u << 12; while (whole < size) whole <<= 1; size = whole; resize(chip, size); }
         if (def->SetSRateChgCB) def->SetSRateChgCB(chip, [](void* me, uint32_t hz) { if (hz) static_cast<Mame*>(me)->rate = hz; }, this);
     }
     ~Mame() override { if (chip) def->Stop(chip); }
     void reset() override { if (chip) def->Reset(chip); }
-    void write(uint16_t reg, uint8_t value) override {
+    void write(uint16_t reg, uint16_t wide) override {
+        const auto value = uint8_t(wide);
         if (!chip) return;
         if (kind == Kind::K051649) { // its registers stand behind an address
             write8(chip, uint8_t(reg >> 8 << 1), uint8_t(reg));
             write8(chip, uint8_t(reg >> 8 << 1 | 1), value);
             return;
         }
+        if (reg >= intoMemory) { if (poke) poke(chip, reg & 0xfff, value); return; } // through its window
         if (reg >= registers()) return;
+        switch (kind) {
+        case Kind::C352: writeWidest(chip, reg, wide); return;
+        case Kind::Pwm: writeWide(chip, uint8_t(reg), wide); return;
+        case Kind::Ymz280b: write8(chip, 0, uint8_t(reg)); write8(chip, 1, value); return;
+        case Kind::Ymf271: write8(chip, uint8_t(reg >> 8 << 1), uint8_t(reg)); write8(chip, uint8_t(reg >> 8 << 1 | 1), value); return;
+        case Kind::Saa1099: write8(chip, 1, uint8_t(reg)); write8(chip, 0, value); return;
+        case Kind::MultiPcm:
+            if (reg >= 0x10 || reg < 3) write8(chip, uint8_t(reg), value);
+            return;
+        default: break;
+        }
         if (write16) write16(chip, reg, value); else if (write8) write8(chip, uint8_t(reg), value);
     }
     uint16_t registers() const {
@@ -316,23 +392,36 @@ public:
         case Kind::K053260: case Kind::GameBoy: return 0x30;
         case Kind::Ga20: return 0x20;
         case Kind::Sn76489: return 2;
+        case Kind::C352: return 0x204;
+        case Kind::Rf5c68: case Kind::Rf5c164: return 9;
+        case Kind::Ymz280b: case Kind::Es5503: return 0x100;
+        case Kind::Ymf271: return 0x800;
+        case Kind::MultiPcm: return 0x13;
+        case Kind::X1010: return 0x2000;
+        case Kind::Vsu: return 0x200;
+        case Kind::Saa1099: return 0x20;
+        case Kind::Pokey: return 0x10;
+        case Kind::Pwm: return 5;
         default: return 0;
         }
     }
     void load(const Memory& m) override {
-        if (!chip || !resize || !fill || !size) return;
+        if (!chip || !fill || !size) return;
         if (m.start < size && !m.data.empty()) fill(chip, m.start, uint32_t(std::min<size_t>(m.data.size(), size - m.start)), m.data.data());
         loaded = true;
     }
     void sample(int32_t& left, int32_t& right) override {
         if (!chip || (!loaded && fill)) return;
         DEV_SMPL l = 0, r = 0, *out[2] = {&l, &r};
-        def->Update(chip, 1, out);
-        left = l;
-        right = r;
+        if (together == 1) { def->Update(chip, 1, out); left = l; right = r; return; }
+        int64_t suml = 0, sumr = 0;
+        for (int i = 0; i < together; ++i) { def->Update(chip, 1, out); suml += l; sumr += r; }
+        left = int32_t(suml / together);
+        right = int32_t(sumr / together);
     }
     void mute(uint32_t voices) override {
-        const bool single = kind == Kind::Sn76489 || kind == Kind::HuC6280 || kind == Kind::GameBoy || kind == Kind::K051649;
+        const bool single = kind == Kind::Sn76489 || kind == Kind::HuC6280 || kind == Kind::GameBoy || kind == Kind::K051649 || kind == Kind::C352 || kind == Kind::Rf5c68 || kind == Kind::Rf5c164 ||
+            kind == Kind::Ymz280b || kind == Kind::X1010 || kind == Kind::Vsu || kind == Kind::Saa1099 || kind == Kind::Pokey || kind == Kind::MultiPcm || kind == Kind::Es5503 || kind == Kind::Ymf271;
         if (chip && def->SetMuteMask) def->SetMuteMask(chip, single ? voices : voices ? ~0u : 0);
     }
 
@@ -342,7 +431,11 @@ private:
     void* chip = nullptr;
     bool loaded = false;
     uint32_t size = 0;
+    int together = 1;                   // of the chip's samples make one of ours
     DEVFUNC_WRITE_A8D8 write8 = nullptr;
+    void (*writeWide)(void*, UINT8, UINT16) = nullptr;
+    void (*writeWidest)(void*, UINT16, UINT16) = nullptr;
+    DEVFUNC_WRITE_A16D8 poke = nullptr;
     DEVFUNC_WRITE_A16D8 write16 = nullptr;
     DEVFUNC_WRITE_MEMSIZE resize = nullptr;
     DEVFUNC_WRITE_BLOCK fill = nullptr;
@@ -363,6 +456,7 @@ std::unique_ptr<Chip> Chip::of(const Part& p) {
     case Kind::Ym2413: if (p.how[0]) return std::make_unique<Yamaha<ymfm::ds1001>>(p); return std::make_unique<Yamaha<ymfm::ym2413>>(p);
     case Kind::Ay8910: return std::make_unique<Ay>(p);
     case Kind::Nes: return std::make_unique<Nes>(p);
+    case Kind::QSound: return std::make_unique<Capcom>(p);
     default: return std::make_unique<Mame>(p);
     }
 }

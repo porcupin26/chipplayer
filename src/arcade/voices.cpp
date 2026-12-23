@@ -16,7 +16,8 @@ class Opm final : public Reader {
 public:
     explicit Opm(double c) : clock(c) {}
     int count() const override { return 8; }
-    void write(uint16_t reg, uint8_t value) override {
+    void write(uint16_t reg, uint16_t wide) override {
+        const auto value = uint8_t(wide);
         if (reg == 8) { const int v = value & 7; const bool on = value & 0x78; if (on && !key[size_t(v)]) strike(v); key[size_t(v)] = on; }
         r[reg & 255] = value;
     }
@@ -77,7 +78,8 @@ public:
         pan.fill(3);
     }
     int count() const override { return fm + ssg + drums + delta; }
-    void write(uint16_t reg, uint8_t value) override {
+    void write(uint16_t reg, uint16_t wide) override {
+        const auto value = uint8_t(wide);
         if (reg == 0x28) {
             const int c = value & 3;
             if (c == 3) return;
@@ -179,7 +181,7 @@ class AyAlone final : public Reader {
 public:
     AyAlone(const Part& p) { ay.clock = p.how[1] & 0x10 && p.how[0] & 0x10 ? p.clock / 2 : p.clock; }
     int count() const override { return 3; }
-    void write(uint16_t reg, uint8_t value) override { if (reg < 16) ay.r[reg] = value; }
+    void write(uint16_t reg, uint16_t wide) override {const auto value = uint8_t(wide);  if (reg < 16) ay.r[reg] = value; }
     Voice voice(int v) const override { return ay.voice(v, "PSG"); }
 private:
     Ay ay;
@@ -190,7 +192,8 @@ class Opl final : public Reader {
 public:
     Opl(const Part& p) : kind(p.kind), clock(p.clock), voices(p.kind == Kind::Ymf262 ? 18 : 9) {}
     int count() const override { return voices + (kind == Kind::Y8950); }
-    void write(uint16_t reg, uint8_t value) override {
+    void write(uint16_t reg, uint16_t wide) override {
+        const auto value = uint8_t(wide);
         const int bank = reg >> 8 & 1, low = reg & 255;
         if (low >= 0xb0 && low < 0xb9) {
             const int v = bank * 9 + low - 0xb0;
@@ -239,7 +242,8 @@ class Opll final : public Reader {
 public:
     explicit Opll(double c) : clock(c) {}
     int count() const override { return 9; }
-    void write(uint16_t reg, uint8_t value) override {
+    void write(uint16_t reg, uint16_t wide) override {
+        const auto value = uint8_t(wide);
         if (reg >= 0x20 && reg < 0x29 && value & 0x10 && !(r[reg] & 0x10)) strike(reg - 0x20);
         if (reg == 0x0e && value & 0x20) for (int d = 0; d < 5; ++d) if (value >> d & 1 && !(r[0x0e] >> d & 1)) strike(d == 4 ? 6 : d == 3 || d == 0 ? 7 : 8);
         if (reg < r.size()) r[reg] = value;
@@ -266,7 +270,8 @@ class Sn final : public Reader {
 public:
     explicit Sn(double c) : clock(c) { volume.fill(15); }
     int count() const override { return 4; }
-    void write(uint16_t reg, uint8_t value) override {
+    void write(uint16_t reg, uint16_t wide) override {
+        const auto value = uint8_t(wide);
         if (reg == 1) { stereo = value; return; }
         if (value & 0x80) latch = value >> 4 & 7;
         const int v = latch >> 1;
@@ -308,7 +313,8 @@ class Nes final : public Reader {
 public:
     explicit Nes(double c) : clock(c) {}
     int count() const override { return 5; }
-    void write(uint16_t reg, uint8_t value) override {
+    void write(uint16_t reg, uint16_t wide) override {
+        const auto value = uint8_t(wide);
         if (reg >= 0x20) return;
         static constexpr uint8_t lengths[32] = {10, 254, 20, 2, 40, 4, 80, 6, 160, 8, 60, 10, 14, 12, 26, 14, 12, 16, 24, 18, 48, 20, 96, 22, 192, 24, 72, 26, 16, 28, 32, 30};
         r[reg] = value;
@@ -365,7 +371,7 @@ class Gb final : public Reader {
 public:
     explicit Gb(double c) : clock(c) {}
     int count() const override { return 4; }
-    void write(uint16_t reg, uint8_t value) override { // from FF10 on
+    void write(uint16_t reg, uint16_t wide) override {const auto value = uint8_t(wide);  // from FF10 on
         if (reg >= r.size()) return;
         r[reg] = value;
         if (reg >= 20) return;
@@ -407,7 +413,8 @@ class HuC final : public Reader {
 public:
     explicit HuC(double c) : clock(c) {}
     int count() const override { return 6; }
-    void write(uint16_t reg, uint8_t value) override {
+    void write(uint16_t reg, uint16_t wide) override {
+        const auto value = uint8_t(wide);
         if (reg == 0) { at = value & 7; return; }
         if (reg == 1) { all = value; return; }
         if (at > 5) return;
@@ -448,7 +455,8 @@ class Scc final : public Reader {
 public:
     explicit Scc(double c) : clock(c) {}
     int count() const override { return 5; }
-    void write(uint16_t reg, uint8_t value) override {
+    void write(uint16_t reg, uint16_t wide) override {
+        const auto value = uint8_t(wide);
         const int port = reg >> 8, at = reg & 255;
         if (port == 0 || port == 4) { if (at < 160) waves[size_t(at)] = uint8_t(((value ^ 0x80) & 255) >> 3); }
         else if (port == 1 && at < 10) period[size_t(at)] = value;
@@ -472,12 +480,377 @@ private:
     int keys = 0;
 };
 
+// A voice that plays samples. When it has no loop it ends after its length.
+struct Player {
+    double left = 0;                    // seconds
+    void begin(double samples, double hz, bool loops) { left = loops ? 1e9 : hz > 0 ? std::max(.01, samples / hz) : 0; }
+};
+float speed(double hz) { return float(60 + 12 * std::log2(std::clamp(hz, 100., 1e6) / 8000)); } // C4 at 8 kHz
+
+class QSoundVoices final : public Reader {
+public:
+    explicit QSoundVoices(double c) : rate(c / 2 / 1248) { place.fill(0x120); }
+    int count() const override { return 17; }
+    void write(uint16_t reg, uint16_t wide) override {
+        if (reg < 0x80) {
+            const size_t v = reg >> 3;
+            auto& o = r[v];
+            const uint16_t before = o[reg & 7];
+            o[reg & 7] = wide;
+            if ((reg & 7) == 1 || ((reg & 7) == 2 && !before) || ((reg & 7) == 6 && !before && wide)) fresh |= 1u << v;
+        } else if (reg < 0x93) place[reg - 0x80u] = wide;
+        else if (reg >= 0xd6 && reg < 0xd9 && wide) { strike(16); adpcm = .3; }
+    }
+    void pass(double s) override {
+        for (size_t v = 0; v < 16; ++v) {
+            if (fresh >> v & 1 && r[v][2] && r[v][6]) { fresh &= ~(1u << v); strike(int(v)); const double n = double(r[v][5]) - r[v][1]; p[v].begin(n > 0 ? n : 65536 + n, hz(v), r[v][4] > 0); }
+            p[v].left -= s;
+        }
+        adpcm -= s;
+    }
+    Voice voice(int i) const override {
+        Voice o;
+        o.shape = Voice::Sample; o.name = i == 16 ? "ADPCM" : "PCM"; o.number = uint8_t(i == 16 ? 1 : i + 1);
+        if (i == 16) { o.on = adpcm > 0; o.level = o.on ? .7f : 0; return o; }
+        const auto v = size_t(i);
+        o.on = p[v].left > 0 && r[v][6] && r[v][2];
+        o.level = o.on ? loud(20 * std::log10(16384. / std::max<int>(1, r[v][6]))) : 0;
+        o.pitch = speed(hz(v));
+        const int at = std::clamp(int(place[v]) - 0x110, 0, 32);
+        o.left = at < 30; o.right = at > 2;
+        return o;
+    }
+private:
+    double rate;
+    std::array<std::array<uint16_t, 8>, 16> r{};
+    std::array<uint16_t, 19> place{};
+    std::array<Player, 16> p{};
+    uint32_t fresh = 0;
+    double adpcm = 0;
+    double hz(size_t v) const { return r[v][2] / 4096. * rate; }
+};
+
+class C352Voices final : public Reader {
+public:
+    explicit C352Voices(double c) : rate(c / 288) {}
+    int count() const override { return 32; }
+    void write(uint16_t reg, uint16_t wide) override {
+        if (reg < 0x100) { r[reg] = wide; return; }
+        if (reg != 0x202) return;
+        for (size_t v = 0; v < 32; ++v) {
+            auto& flags = r[v * 8 + 3];
+            if (flags & 0x4000) {
+                strike(int(v));
+                on[v] = true;
+                p[v].begin(double(uint16_t(r[v * 8 + 6] - r[v * 8 + 5])), hz(v), flags & 2);
+                flags = uint16_t(flags & ~0x4000);
+            } else if (flags & 0x2000) { on[v] = false; flags = uint16_t(flags & ~0x2000); }
+        }
+    }
+    void pass(double s) override { for (auto& o : p) o.left -= s; }
+    Voice voice(int i) const override {
+        const auto v = size_t(i);
+        const int l = std::max(r[v * 8] >> 8, r[v * 8 + 1] >> 8), n = std::max(r[v * 8] & 255, r[v * 8 + 1] & 255);
+        Voice o;
+        o.shape = r[v * 8 + 3] & 0x10 ? Voice::Noise : Voice::Sample; o.name = "PCM"; o.number = uint8_t(i + 1);
+        o.on = on[v] && p[v].left > 0 && (l || n);
+        o.level = o.on ? loud(20 * std::log10(255. / std::max(l, n))) : 0;
+        o.left = l; o.right = n;
+        o.pitch = speed(hz(v));
+        return o;
+    }
+private:
+    double rate;
+    std::array<uint16_t, 0x100> r{};
+    std::array<bool, 32> on{};
+    std::array<Player, 32> p{};
+    double hz(size_t v) const { return r[v * 8 + 2] / 65536. * rate; }
+};
+
+class RicohVoices final : public Reader {
+public:
+    explicit RicohVoices(double c) : clock(c) {}
+    int count() const override { return 8; }
+    void write(uint16_t reg, uint16_t wide) override {
+        const auto value = uint8_t(wide);
+        if (reg == 7) { if (value & 0x40) at = value & 7; sounding = value & 0x80; }
+        else if (reg == 8) { for (int v = 0; v < 8; ++v) if (!(value >> v & 1) && off >> v & 1) strike(v); off = value; }
+        else if (reg < 7) r[at][reg] = value;
+    }
+    Voice voice(int i) const override {
+        const auto& v = r[size_t(i)];
+        Voice o;
+        o.shape = Voice::Sample; o.name = "PCM"; o.number = uint8_t(i + 1);
+        o.left = v[1] & 15; o.right = v[1] >> 4;
+        const double loudest = v[0] * std::max(v[1] & 15, v[1] >> 4) / (255. * 15);
+        o.on = sounding && !(off >> i & 1) && loudest > 0;
+        o.level = o.on ? loud(-20 * std::log10(loudest)) : 0;
+        o.pitch = speed((v[2] | v[3] << 8) / 2048. * clock / 384);
+        return o;
+    }
+private:
+    double clock;
+    std::array<std::array<uint8_t, 7>, 8> r{};
+    size_t at = 0;
+    int off = 255;
+    bool sounding = false;
+};
+
+class YmzVoices final : public Reader {
+public:
+    explicit YmzVoices(double c) : rate(c / 384) {}
+    int count() const override { return 8; }
+    void write(uint16_t reg, uint16_t wide) override {
+        if (reg > 0xff) return;
+        const auto value = uint8_t(wide);
+        const size_t v = reg >> 2 & 7;
+        if (reg < 0x80 && (reg & 0xe3) == 1) {
+            if (value & 0x80 && !(r[reg] & 0x80)) { r[reg] = value; strike(int(v)); p[v].begin(double(address(v, 0x23) - address(v, 0x20)) * ((value >> 5 & 3) == 1 ? 2 : (value >> 5 & 3) == 2 ? 1 : .5), hz(v), value & 0x10); }
+            if (!(value & 0x80)) p[v].left = 0;
+        }
+        r[reg] = value;
+    }
+    void pass(double s) override { for (auto& o : p) o.left -= s; }
+    Voice voice(int i) const override {
+        const auto v = size_t(i);
+        Voice o;
+        o.shape = Voice::Sample; o.name = "PCM"; o.number = uint8_t(i + 1);
+        const int volume = r[v * 4 + 2], pan = r[v * 4 + 3] & 15;
+        o.on = p[v].left > 0 && volume;
+        o.level = o.on ? loud(20 * std::log10(255. / volume)) : 0;
+        o.left = pan < 14; o.right = pan > 1;
+        o.pitch = speed(hz(v));
+        return o;
+    }
+private:
+    double rate;
+    std::array<uint8_t, 256> r{};
+    std::array<Player, 8> p{};
+    int address(size_t v, size_t from) const { return r[from + v * 4] << 16 | r[from + 0x20 + v * 4] << 8 | r[from + 0x40 + v * 4]; }
+    double hz(size_t v) const { const int n = r[v * 4] | (r[v * 4 + 1] & 1) << 8; return (r[v * 4 + 1] >> 5 & 3) == 1 ? rate * ((n & 255) + 1) / 256 : rate * (n + 1) / 256; }
+};
+
+class X1Voices final : public Reader {
+public:
+    explicit X1Voices(double c) : clock(c), r(0x2000) {}
+    int count() const override { return 16; }
+    void write(uint16_t reg, uint16_t wide) override {
+        if (reg >= 0x2000) return;
+        const auto value = uint8_t(wide);
+        const size_t v = reg >> 3;
+        if (v < 16 && !(reg & 7) && value & 1 && !(r[reg] & 1)) {
+            strike(int(v));
+            r[reg] = value;
+            p[v].begin((256. - r[v * 8 + 5] - r[v * 8 + 4]) * 4096, hz(v), value & 2);
+        }
+        r[reg] = value;
+    }
+    void pass(double s) override { for (auto& o : p) o.left -= s; }
+    Voice voice(int i) const override {
+        const auto v = size_t(i);
+        const bool wave = r[v * 8] & 2;
+        Voice o;
+        o.shape = wave ? Voice::Wave : Voice::Sample; o.name = wave ? "WAVE" : "PCM"; o.number = uint8_t(i + 1);
+        const int volume = r[v * 8 + 1];
+        o.left = wave || volume >> 4; o.right = wave || volume & 15;
+        o.on = r[v * 8] & 1 && p[v].left > 0;
+        o.level = !o.on ? 0 : wave ? .7f : loud(20 * std::log10(15. / std::max(1, std::max(volume >> 4, volume & 15))));
+        if (wave) {
+            for (size_t k = 0; k < 32; ++k) o.wave[k] = uint8_t(uint8_t(r[0x1000 + size_t(volume & 31) * 128 + k * 4] ^ 0x80) >> 3);
+            o.pitch = float(noteOf((r[v * 8 + 2] | r[v * 8 + 3] << 8) * clock / 512 / 65536 / 2));
+        } else o.pitch = speed(hz(v));
+        return o;
+    }
+private:
+    double clock;
+    std::vector<uint8_t> r;
+    std::array<Player, 16> p{};
+    double hz(size_t v) const { return r[v * 8 + 2] * clock / 512 / 128; }
+};
+
+class VsuVoices final : public Reader { // the Virtual Boy's
+public:
+    explicit VsuVoices(double c) : clock(c) {}
+    int count() const override { return 6; }
+    void write(uint16_t reg, uint16_t wide) override {
+        const auto value = uint8_t(wide);
+        if (reg < 0xa0) { waves[reg] = value & 63; return; }
+        if (reg < 0x100 || reg >= 0x160) return;
+        const int v = (reg - 0x100) >> 4;
+        r[size_t(reg - 0x100)] = value;
+        auto& f = fade[size_t(v)];
+        const auto* o = &r[size_t(v * 16)];
+        if ((reg & 15) == 0) {
+            if (value & 0x80) strike(v);
+            f.level = value & 0x80 ? o[4] >> 4 : 0;
+            f.left = value & 0x20 ? ((value & 31) + 1) / 260. : 1e9;
+        }
+        if ((reg & 15) == 4 && o[0] & 0x80) f.level = value >> 4;
+        f.every = o[5] & 1 ? ((o[4] & 7) + 1) * .01536 : 0;
+        f.way = o[4] & 8 ? 1 : -1;
+        f.loops = o[5] & 2;
+    }
+    void pass(double s) override { for (auto& f : fade) f.pass(s); }
+    Voice voice(int i) const override {
+        const auto* v = &r[size_t(i * 16)];
+        const auto& f = fade[size_t(i)];
+        Voice o;
+        o.shape = i == 5 ? Voice::Noise : Voice::Wave; o.name = i == 5 ? "NOISE" : "WAVE"; o.number = uint8_t(i == 5 ? 1 : i + 1);
+        o.left = v[1] >> 4; o.right = v[1] & 15;
+        const double level = f.left > 0 && v[0] & 0x80 ? f.level * std::max(v[1] >> 4, v[1] & 15) / 225. : 0;
+        o.on = level > .003;
+        o.level = o.on ? loud(-20 * std::log10(level)) : 0;
+        for (size_t k = 0; k < 32; ++k) o.wave[k] = waves[size_t(std::min(v[6] & 15, 4)) * 32 + k] >> 1;
+        const int period = 2048 - (v[2] | (v[3] & 7) << 8);
+        o.pitch = float(i == 5 ? noteOf(clock / 10 / period) - 24 : noteOf(clock / 32 / period));
+        return o;
+    }
+private:
+    double clock;
+    std::array<uint8_t, 0xa0> waves{};
+    std::array<uint8_t, 0x60> r{};
+    std::array<Fading, 6> fade{};
+};
+
+class Saa final : public Reader {
+public:
+    explicit Saa(double c) : clock(c) {}
+    int count() const override { return 6; }
+    void write(uint16_t reg, uint16_t wide) override { if (reg < 32) r[reg] = uint8_t(wide); }
+    Voice voice(int i) const override {
+        const auto v = size_t(i);
+        const int l = r[v] & 15, n = r[v] >> 4, octave = r[0x10 + v / 2] >> (v & 1 ? 4 : 0) & 7;
+        const bool tone = r[0x14] >> v & 1, noise = r[0x15] >> v & 1;
+        Voice o;
+        o.shape = noise && !tone ? Voice::Noise : Voice::Pulse; o.name = "PSG"; o.number = uint8_t(i + 1);
+        o.left = l; o.right = n;
+        o.on = (tone || noise) && (l || n) && r[0x1c] & 1;
+        o.level = o.on ? loud(20 * std::log10(15. / std::max(l, n))) : 0;
+        o.pitch = float(noteOf(clock / 512 * std::exp2(octave) / (511 - r[8 + v])));
+        return o;
+    }
+private:
+    double clock;
+    std::array<uint8_t, 32> r{};
+};
+
+class MultiPcmVoices final : public Reader {
+public:
+    explicit MultiPcmVoices(double c) : rate(c / 224) {}
+    int count() const override { return 28; }
+    void write(uint16_t reg, uint16_t wide) override {
+        const auto value = uint8_t(wide);
+        if (reg == 1) slot = (value & 7) == 7 ? -1 : (value >> 3 & 3) * 7 + (value & 7);
+        else if (reg == 2) at = value & 7;
+        else if (reg == 0 && slot >= 0) {
+            auto& v = r[size_t(slot)];
+            if (at == 4 && value & 0x80) { strike(slot); }
+            v[at] = value;
+        }
+    }
+    Voice voice(int i) const override {
+        const auto& v = r[size_t(i)];
+        Voice o;
+        o.shape = Voice::Sample; o.name = "PCM"; o.number = uint8_t(i + 1);
+        o.on = v[4] & 0x80;
+        o.level = o.on ? loud((v[5] >> 1) * .375) : 0;
+        const int pan = v[0] >> 4, octave = (v[3] >> 4 ^ 8) - 8;
+        o.left = pan != 7; o.right = pan != 9;
+        o.pitch = speed(rate * std::exp2(octave) * (1024 + (v[2] >> 2 | (v[3] & 15) << 6)) / 1024);
+        return o;
+    }
+private:
+    double rate;
+    std::array<std::array<uint8_t, 8>, 28> r{};
+    int slot = 0;
+    size_t at = 0;
+};
+
+class EnsoniqVoices final : public Reader { // of the Apple IIgs
+public:
+    explicit EnsoniqVoices(double c) : clock(c) { r.fill(0); for (size_t v = 0; v < 32; ++v) r[0xa0 + v] = 1; }
+    int count() const override { return 32; }
+    void write(uint16_t reg, uint16_t wide) override {
+        if (reg > 0xff) return;
+        const auto value = uint8_t(wide);
+        if (reg >= 0xa0 && reg < 0xc0 && !(value & 1) && r[reg] & 1) strike(reg - 0xa0);
+        r[reg] = value;
+    }
+    Voice voice(int i) const override {
+        const auto v = size_t(i);
+        Voice o;
+        o.shape = Voice::Sample; o.name = "DOC"; o.number = uint8_t(i + 1);
+        o.on = !(r[0xa0 + v] & 1) && r[0x40 + v];
+        o.level = o.on ? loud(20 * std::log10(255. / r[0x40 + v])) : 0;
+        const int many = (r[0xe1] >> 1 & 31) + 1, resolution = r[0xc0 + v] & 7, size = 256 << (r[0xc0 + v] >> 3 & 7);
+        const double hz = clock / 8 / (many + 2) * (r[v] | r[0x20 + v] << 8) / std::exp2(9 + resolution) * (size / 256.); // bytes in a second
+        o.pitch = float(noteOf(hz / 256));
+        return o;
+    }
+private:
+    double clock;
+    std::array<uint8_t, 256> r{};
+};
+
+class OpxVoices final : public Reader { // twelve groups of four; only the first of each is shown
+public:
+    explicit OpxVoices(double c) : rate(c / 384) {}
+    int count() const override { return 12; }
+    void write(uint16_t reg, uint16_t wide) override {
+        static constexpr int groups[16] = {0, 1, 2, -1, 3, 4, 5, -1, 6, 7, 8, -1, 9, 10, 11, -1};
+        const auto value = uint8_t(wide);
+        const int bank = reg >> 8, group = groups[reg & 15], what = reg >> 4 & 15;
+        if (bank > 3 || group < 0) return;
+        const size_t s = size_t(bank * 12 + group);
+        if (what == 0 && value & 1) { on[s] = true; strike(group); } else if (what == 0) on[s] = false;
+        r[s][size_t(what)] = value;
+    }
+    Voice voice(int i) const override {
+        Voice o;
+        o.shape = Voice::Sample; o.name = "OPX"; o.number = uint8_t(i + 1);
+        size_t s = size_t(i);
+        for (size_t bank = 0; bank < 4; ++bank) if (on[bank * 12 + size_t(i)]) { s = bank * 12 + size_t(i); o.on = true; break; }
+        o.level = o.on ? loud((r[s][4] & 127) * .75) : 0;
+        const int block = (r[s][10] >> 4 ^ 8) - 8, number = (r[s][10] & 15) << 8 | r[s][9];
+        o.pitch = float(std::clamp(noteOf(rate * number * std::exp2(block) / 2048 / 64), 0., 127.));
+        return o;
+    }
+private:
+    double rate;
+    std::array<std::array<uint8_t, 16>, 48> r{};
+    std::array<bool, 48> on{};
+};
+
+class PokeyVoices final : public Reader { // of the Atari computers and arcade boards
+public:
+    explicit PokeyVoices(double c) : clock(c) {}
+    int count() const override { return 4; }
+    void write(uint16_t reg, uint16_t wide) override { if (reg < 16) r[reg] = uint8_t(wide); }
+    Voice voice(int i) const override {
+        const auto v = size_t(i);
+        const int how = r[2 * v + 1], all = r[8];
+        const bool pair = v < 2 ? all & 0x10 : all & 8, low = pair && !(v & 1);
+        Voice o;
+        o.shape = how & 0x20 ? Voice::Pulse : Voice::Noise; o.name = "PSG"; o.number = uint8_t(i + 1);
+        o.on = how & 15 && !low;
+        o.level = o.on ? loud(20 * std::log10(15. / (how & 15))) : 0;
+        const bool fast = v == 0 ? all & 0x40 : v == 2 ? all & 0x20 : pair && all & (v == 1 ? 0x40 : 0x20);
+        const double base = fast ? clock : clock / (all & 1 ? 114 : 28);
+        const int period = pair ? (r[2 * v] << 8 | r[2 * (v & ~size_t(1))]) + (fast ? 7 : 1) : r[2 * v] + (fast ? 4 : 1);
+        o.pitch = float(noteOf(base / 2 / period));
+        return o;
+    }
+private:
+    double clock;
+    std::array<uint8_t, 16> r{};
+};
+
 // A chip that plays samples, shown as one voice: see hits.h
 class Whole final : public Reader {
 public:
     explicit Whole(Kind k) : kind(k) {}
     int count() const override { return 1; }
-    void write(uint16_t, uint8_t) override {}
+    void write(uint16_t, uint16_t) override {}
     Voice voice(int) const override { Voice o; o.shape = Voice::Sample; o.name = nameOf(kind); return o; }
 private:
     Kind kind;
@@ -499,6 +872,17 @@ std::unique_ptr<Reader> Reader::of(const Recording&, const Part& p) {
     case Kind::GameBoy: return std::make_unique<Gb>(p.clock);
     case Kind::HuC6280: return std::make_unique<HuC>(p.clock);
     case Kind::K051649: return std::make_unique<Scc>(p.clock);
+    case Kind::QSound: return std::make_unique<QSoundVoices>(p.clock);
+    case Kind::C352: return std::make_unique<C352Voices>(p.clock);
+    case Kind::Rf5c68: case Kind::Rf5c164: return std::make_unique<RicohVoices>(p.clock);
+    case Kind::Ymz280b: return std::make_unique<YmzVoices>(p.clock);
+    case Kind::X1010: return std::make_unique<X1Voices>(p.clock);
+    case Kind::Vsu: return std::make_unique<VsuVoices>(p.clock);
+    case Kind::Saa1099: return std::make_unique<Saa>(p.clock);
+    case Kind::MultiPcm: return std::make_unique<MultiPcmVoices>(p.clock);
+    case Kind::Es5503: return std::make_unique<EnsoniqVoices>(p.clock);
+    case Kind::Ymf271: return std::make_unique<OpxVoices>(p.clock);
+    case Kind::Pokey: return std::make_unique<PokeyVoices>(p.clock);
     default: return std::make_unique<Whole>(p.kind);
     }
 }

@@ -1,6 +1,7 @@
 // ChipPlayer's own: small things that the chips share.
 #pragma once
 #include "EmuStructs.h"
+#include <stdbool.h>
 #include <stddef.h>
 #ifndef M_PI
 #define M_PI 3.14159265358979323846

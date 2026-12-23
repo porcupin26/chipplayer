@@ -22,8 +22,10 @@ constexpr Known chips[] = {
     {0x2c, "YM2612", of(Kind::Ym2612), 0, 1.45}, {0x0c, "SN76489", of(Kind::Sn76489), 0, .5}, {0x4c, "YM2610", of(Kind::Ym2610), 0x82, .5}, {0x48, "YM2608", of(Kind::Ym2608), 0x81, .5}, {0x44, "YM2203", of(Kind::Ym2203)},
     {0x50, "YM3812", of(Kind::Ym3812)}, {0x54, "YM3526", of(Kind::Ym3526)}, {0x58, "Y8950", of(Kind::Y8950), 0x88}, {0x5c, "YMF262", of(Kind::Ymf262)}, {0x10, "YM2413", of(Kind::Ym2413), 0, 1},
     {0x74, "AY-3-8910", of(Kind::Ay8910)}, {0x80, "Game Boy", of(Kind::GameBoy), 0, .75}, {0x84, "NES", of(Kind::Nes)}, {0x9c, "K051649", of(Kind::K051649), 0, .75}, {0xa4, "HuC6280", of(Kind::HuC6280)},
-    {0x40, "RF5C68"}, {0x60, "YMF278B"}, {0x64, "YMF271"}, {0x68, "YMZ280B"}, {0x6c, "RF5C164"}, {0x70, "PWM"}, {0x88, "MultiPCM"}, {0xb0, "Pokey"}, {0xb4, "QSound"}, {0xb8, "SCSP"}, {0xc0, "WonderSwan"}, {0xc4, "VSU"}, {0xc8, "SAA1099"}, {0xcc, "ES5503"}, {0xd0, "ES5506"},
-    {0xd8, "X1-010"}, {0xdc, "C352"}};
+    {0xb4, "QSound", of(Kind::QSound), 0x8f}, {0xdc, "C352", of(Kind::C352), 0x92, .25}, {0x40, "RF5C68", of(Kind::Rf5c68), 0xc0, .6875}, {0x6c, "RF5C164", of(Kind::Rf5c164), 0xc1, .5},
+    {0x68, "YMZ280B", of(Kind::Ymz280b), 0x86, .594}, {0x64, "YMF271", of(Kind::Ymf271), 0x85}, {0x88, "MultiPCM", of(Kind::MultiPcm), 0x89, .25}, {0xd8, "X1-010", of(Kind::X1010), 0x91},
+    {0xc4, "VSU", of(Kind::Vsu)}, {0xc8, "SAA1099", of(Kind::Saa1099)}, {0xcc, "ES5503", of(Kind::Es5503), 0xe1, .25}, {0xb0, "Pokey", of(Kind::Pokey)}, {0x70, "PWM", of(Kind::Pwm), 0, .875}, {0x60, "YMF278B"},
+    {0xb8, "SCSP"}, {0xc0, "WonderSwan"}, {0xd0, "ES5506"}};
 
 struct Reader {
     const std::vector<uint8_t>& d;
@@ -148,10 +150,14 @@ std::string readVgm(const std::vector<uint8_t>& d, Recording& r) {
         case Kind::Ym2413: case Kind::Ym2610: p.how = {uint8_t(word >> 31)}; break;
         case Kind::Sn76489: if (version >= 0x110) p.how = {d[0x28], d[0x29], d[0x2a], uint8_t(version >= 0x151 ? d[0x2b] : 0)}; break;
         case Kind::Nes: if (word >> 31) r.silent.push_back("the disk system's chip"); break;
+        case Kind::QSound: if (hz < 5e6) { p.how = {1}; hz *= 15; } break; // old recordings, which also begin their notes in another way
+        case Kind::C352: hz *= 72. / std::max<int>(1, d[0xd6]); break;
+        case Kind::MultiPcm: hz *= 224. / 180; break;
+        case Kind::Es5503: p.how = {uint8_t(std::clamp<int>(d[0xd4], 1, 8))}; break;
         case Kind::Ay8910: p.how = {d[0x78], d[0x79]}; break;
         default: break;
         }
-        if (hz < 1e4 || hz > 1e8 || (p.kind != Kind::Upd7759 && (hz < 1e5 || hz > 4e7))) continue;
+        if (hz < 1e4 || hz > 1e8 || (p.kind != Kind::Upd7759 && (hz < 1e5 || hz > (p.kind == Kind::QSound ? 1e8 : 6e7)))) continue;
         p.clock = hz;
         for (int k = 0; k < (word & 0x40000000 ? 2 : 1); ++k) { partOf[size_t(c.at)][size_t(k)] = int(r.parts.size()); r.parts.push_back(p); }
     }
@@ -180,12 +186,13 @@ std::string readVgm(const std::vector<uint8_t>& d, Recording& r) {
     bool looped = false;
     size_t writes = 0;
     const auto part = [&](int at, int second) { const int p = partOf[size_t(at)][size_t(second & 1)]; return p < 0 ? nullptr : &r.parts[size_t(p)]; };
-    const auto put = [&](Part* p, uint16_t reg, uint8_t value) { if (p) { p->writes.push_back({time, Write::Register, reg, value}); ++writes; } };
+    const auto put = [&](Part* p, uint16_t reg, uint16_t value) { if (p) { p->writes.push_back({time, Write::Register, reg, value}); ++writes; } };
     struct Source { Part* part = nullptr; uint16_t reg = 0; uint8_t bank = 0, step = 1, base = 0; double rate = 0; };
     std::array<Source, 256> sources;
     std::array<std::vector<std::pair<uint32_t, uint32_t>>, 64> pieces; // of the banks
     size_t kept = 0, dac = 0;
     std::vector<uint8_t> table;
+    std::array<int, 2> window{};        // of the RF5C68 and the RF5C164, onto their memory
     const auto stream = [&](uint8_t id, uint32_t from, uint32_t bytes, uint32_t count, bool backward, bool loop, bool stop) {
         const auto& s = sources[id];
         if (!s.part || s.part->streams.size() >= 0xffff) return;
@@ -221,6 +228,41 @@ std::string readVgm(const std::vector<uint8_t>& d, Recording& r) {
         case 0xb9: put(part(0xa4, second), reg, byte(1)); break;
         case 0xd2: put(part(0x9c, second), uint16_t(reg << 8 | byte(1)), byte(2)); break;
         case 0xe0: dac = in.u32(p); break;
+        case 0x5d: case 0xad: put(part(0x68, c == 0xad), byte(0), byte(1)); break;
+        case 0xb0: put(part(0x40, second), reg, byte(1)); if (reg == 7 && !(byte(1) & 0x40)) window[0] = byte(1) & 15; break;
+        case 0xb1: put(part(0x6c, second), reg, byte(1)); if (reg == 7 && !(byte(1) & 0x40)) window[1] = byte(1) & 15; break;
+        case 0xb2: put(part(0x70, 0), byte(0) >> 4, uint16_t((byte(0) & 15) << 8 | byte(1))); break;
+        case 0xb5: put(part(0x88, second), reg, byte(1)); break;
+        case 0xbb: put(part(0xb0, second), reg, byte(1)); break;
+        case 0xbd: put(part(0xc8, second), reg, byte(1)); break;
+        case 0xc1: put(part(0x40, 0), uint16_t(intoMemory | (byte(0) | (byte(1) & 0x7f) << 8)), byte(2)); break;
+        case 0xc2: put(part(0x6c, 0), uint16_t(intoMemory | (byte(0) | (byte(1) & 0x7f) << 8)), byte(2)); break;
+        case 0xc3: { // which part of its memory the MultiPCM sees
+            auto* m = part(0x88, second);
+            const int which = byte(0) & 3;
+            if (which == 3 && !(byte(1) & 8)) put(m, 0x10, byte(1) / 16);
+            else { if (which & 2) put(m, 0x11, byte(1) / 8); if (which & 1) put(m, 0x12, byte(1) / 8); }
+            break;
+        }
+        case 0xc4: put(part(0xb4, 0), byte(2), uint16_t(byte(0) << 8 | byte(1))); break;
+        case 0xc7: put(part(0xc4, second), uint16_t(reg << 8 | byte(1)), byte(2)); break;
+        case 0xc8: put(part(0xd8, second), uint16_t(reg << 8 | byte(1)), byte(2)); break;
+        case 0xd1: put(part(0x64, second), uint16_t(reg << 8 | byte(1)), byte(2)); break;
+        case 0xd5: put(part(0xcc, second), byte(1), byte(2)); break;
+        case 0xe1: put(part(0xdc, second), uint16_t(reg << 8 | byte(1)), uint16_t(byte(2) << 8 | byte(3))); break;
+        case 0x68: { // from a bank into the memory of a chip
+            const uint8_t type = byte(1) & 0x7f;
+            const auto three = [&](size_t i) { return uint32_t(byte(i) | byte(i + 1) << 8 | byte(i + 2) << 16); };
+            auto* to = type == 1 ? part(0x40, byte(1) >> 7) : type == 2 ? part(0x6c, byte(1) >> 7) : type == 7 ? part(0x84, byte(1) >> 7) : nullptr;
+            const uint32_t from = three(2), at = three(5), size = three(8) ? three(8) : 1u << 24;
+            const auto& bank = r.banks[type & 63];
+            if (!to || from >= bank.size() || size > bank.size() - from || to->memory.size() >= 0xffff) break;
+            to->memory.push_back({0, 0x10000, type == 7 ? at : at | uint32_t(window[size_t(type - 1)]) << 12, {bank.begin() + std::ptrdiff_t(from), bank.begin() + std::ptrdiff_t(from + size)}});
+            to->writes.push_back({time, Write::Memory, uint16_t(to->memory.size() - 1), 0});
+            kept += size;
+            if (kept > 256u << 20) return "The VGM file is too large.";
+            break;
+        }
         case 0x54: put(part(0x30, 0), byte(0), byte(1)); break;
         case 0xa4: put(part(0x30, 1), byte(0), byte(1)); break;
         case 0xb6: put(part(0x8c, second), reg, byte(1)); break;
@@ -234,7 +276,7 @@ std::string readVgm(const std::vector<uint8_t>& d, Recording& r) {
         case 0x90: {
             auto& s = sources[byte(0)];
             s = {};
-            static constexpr std::pair<uint8_t, uint8_t> fed[] = {{0x00, 0x0c}, {0x02, 0x2c}, {0x14, 0x84}, {0x16, 0x8c}, {0x17, 0x90}, {0x18, 0x98}, {0x1b, 0xa4}}; // their places in the header
+            static constexpr std::pair<uint8_t, uint8_t> fed[] = {{0x00, 0x0c}, {0x02, 0x2c}, {0x14, 0x84}, {0x16, 0x8c}, {0x17, 0x90}, {0x18, 0x98}, {0x1b, 0xa4}, {0x11, 0x70}}; // their places in the header
             for (const auto& [type, place] : fed) if ((byte(1) & 0x7f) == type) s.part = part(place, byte(1) >> 7);
             s.reg = uint16_t(byte(2) << 8 | byte(3)); // for the HuC6280 the voice stands in front
             break;
@@ -283,9 +325,16 @@ std::string readVgm(const std::vector<uint8_t>& d, Recording& r) {
                 bank.insert(bank.end(), plain.begin(), plain.end());
                 kept += plain.size();
             } else if (type == 0x7f && size > 6) table.assign(d.begin() + std::ptrdiff_t(at + 6), d.begin() + std::ptrdiff_t(at + size));
-            else if (type == 0xc2 && size > 2) { // memory of the NES, for its samples
-                if (auto* to = part(0x84, int(word >> 31)); to && to->memory.size() < 0xffff) {
-                    to->memory.push_back({0, 0x10000, in.u16(at), {d.begin() + std::ptrdiff_t(at + 2), d.begin() + std::ptrdiff_t(at + size)}});
+            else if (type >= 0xc0 && size > 4) { // memory that can be written to
+                const bool wide = type >= 0xe0;
+                const size_t head = wide ? 4 : 2;
+                Part* to = nullptr;
+                if (type == 0xc2) to = part(0x84, int(word >> 31));
+                else for (const auto& k : chips) if (k.memory == type) to = part(k.at, int(word >> 31));
+                if (to && to->memory.size() < 0xffff) {
+                    uint32_t place = wide ? in.u32(at) : in.u16(at);
+                    if (type == 0xc0 || type == 0xc1) place |= uint32_t(window[type & 1]) << 12;
+                    to->memory.push_back({0, wide ? 0x20000u : 0x10000u, place, {d.begin() + std::ptrdiff_t(at + head), d.begin() + std::ptrdiff_t(at + size)}});
                     to->writes.push_back({time, Write::Memory, uint16_t(to->memory.size() - 1), 0});
                     kept += size;
                 }
@@ -328,13 +377,14 @@ std::string readVgm(const std::vector<uint8_t>& d, Recording& r) {
     for (size_t k = 0; k < r.parts.size(); ++k) {
         auto& all = r.parts[k].writes;
         const size_t once = all.size();
+        const bool changes = r.parts[k].kind == Kind::Rf5c68 || r.parts[k].kind == Kind::Rf5c164; // its memory, as the tune goes on
         bool full = false;
         for (uint32_t by = round; loopTime + by < r.end && !full; by += round)
             for (size_t i = loopWrite[k]; i < once; ++i) {
                 auto w = all[i];
                 w.time += by;
                 if (w.time >= r.end || all.size() > mostWrites) { full = true; break; }
-                if (w.what != Write::Memory) all.push_back(w);
+                if (w.what != Write::Memory || changes) all.push_back(w);
             }
     }
     return {};

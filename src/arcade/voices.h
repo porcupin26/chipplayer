@@ -39,7 +39,7 @@ public:
     static std::unique_ptr<Reader> of(const Recording&, const Part&); // never null
     virtual ~Reader() = default;
     virtual int count() const = 0;
-    virtual void write(uint16_t reg, uint8_t value) = 0;
+    virtual void write(uint16_t reg, uint16_t value) = 0;
     virtual void load(const Memory&) {}
     virtual Voice voice(int) const = 0; // the levels without the envelopes of FM
     // True once after its key was struck.

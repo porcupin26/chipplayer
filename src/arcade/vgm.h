@@ -10,15 +10,17 @@ namespace ar {
 constexpr double tickRate = 44100;      // VGM's own unit of time
 
 enum class Kind : uint8_t { Ym2151, SegaPcm, Upd7759, Okim6258, Okim6295, K054539, C140, C219, K053260, Ga20,
-    Ym2612, Sn76489, Nes, HuC6280, GameBoy, Ym2610, Ym2203, Ym2608, Ay8910, Ym3812, Ym3526, Y8950, Ymf262, Ym2413, K051649 };
+    Ym2612, Sn76489, Nes, HuC6280, GameBoy, Ym2610, Ym2203, Ym2608, Ay8910, Ym3812, Ym3526, Y8950, Ymf262, Ym2413, K051649,
+    QSound, C352, Rf5c68, Rf5c164, Ymz280b, Ymf271, MultiPcm, X1010, Vsu, Saa1099, Es5503, Pokey, Pwm };
 
 struct Write {
     enum What : uint8_t { Register, Memory, Stream };
     uint32_t time;
     What what;
     uint16_t reg;                       // the second bank of a Yamaha chip from 0x100 on; or for the others, which of the part's `memory` or `streams`
-    uint8_t value;
+    uint16_t value;
 };
+constexpr uint16_t intoMemory = 0x8000; // a register from here on is a place in the chip's memory
 struct Memory { uint8_t bank; uint32_t size, start; std::vector<uint8_t> data; };
 // A row of bytes that goes to one register at a steady rate, as samples do that a processor feeds to a chip
 struct Stream { uint8_t id; uint32_t from, count, step; bool backward, loop, stop; double rate; uint16_t reg; uint8_t bank; };

@@ -11,7 +11,7 @@ public:
     Line(const Recording& r, const Part& p) : tune(r), part(p) {
         chip = Chip::of(p);
         const auto k = p.kind;
-        samples = k == Kind::SegaPcm || k == Kind::Upd7759 || k == Kind::Okim6258 || k == Kind::Okim6295 || k == Kind::K054539 || k == Kind::C140 || k == Kind::C219 || k == Kind::K053260 || k == Kind::Ga20;
+        samples = k == Kind::SegaPcm || k == Kind::Upd7759 || k == Kind::Okim6258 || k == Kind::Okim6295 || k == Kind::K054539 || k == Kind::C140 || k == Kind::C219 || k == Kind::K053260 || k == Kind::Ga20 || k == Kind::Pwm;
         voices = Reader::of(r, p);
         gain = float(r.gain * p.volume * .5 / 32768);
         if (chip->rate < 100) chip->rate = tickRate;
@@ -109,6 +109,7 @@ private:
         }
     };
     std::vector<Running> running;
+    uint16_t chosen = 0;                // the last word to register 0
     size_t next = 0;
     double now = 0;                     // ticks
     float gain = 1;
@@ -133,6 +134,7 @@ private:
         case Write::Register:
             if (!quick) for (int n = chip->mustRun(w.reg, w.value); n > 0; --n) clock(); // waits in `made`, so that the time stays right
             chip->write(w.reg, w.value);
+            if (!w.reg) chosen = w.value;
             voices->pass(w.time / tickRate - told);
             told = w.time / tickRate;
             voices->write(w.reg, w.value);
@@ -156,7 +158,15 @@ private:
         const size_t at = s.from + size_t(s.backward ? s.count - 1 - r.done : r.done) * s.step;
         if (at < bank.size()) {
             const auto low = uint8_t(s.reg);
-            if (part.kind == Kind::HuC6280) { chip->write(0, uint8_t(s.reg >> 8)); chip->write(low, bank[at]); }
+            if (part.kind == Kind::Pwm) { // 12 bits in two bytes, the low one first
+                if (at + 1 < bank.size()) chip->write(uint16_t(s.reg & 15), uint16_t((bank[at] | bank[at + 1] << 8) & 0xfff));
+            } else if (part.kind == Kind::HuC6280) { // the voice is chosen first, and afterwards the one that was
+                const auto to = uint8_t(s.reg >> 8);
+                if (to != 0xff && to != chosen) { chip->write(0, to); voices->write(0, to); }
+                chip->write(low & 15, bank[at]);
+                voices->write(low & 15, bank[at]);
+                if (to != 0xff && to != chosen) { chip->write(0, chosen); voices->write(0, chosen); }
+            }
             else {
                 const uint16_t reg = part.kind == Kind::Ym2612 ? s.reg : low;
                 chip->write(reg, bank[at]);

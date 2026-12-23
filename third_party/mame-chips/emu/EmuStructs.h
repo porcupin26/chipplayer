@@ -35,7 +35,7 @@ typedef void (*DEVFUNC_SETLOGCB)(void*, DEVCB_LOG, void* param);
 typedef UINT8 (*DEVFUNC_LINKDEV)(void*, UINT8, const DEV_INFO*);
 
 // Ways to reach a chip
-enum { RWF_WRITE = 0, RWF_READ = 1, RWF_REGISTER = 0, RWF_MEMORY = 0x10, RWF_CLOCK = 0x80, RWF_SRATE = 0x82, RWF_CHN_MUTE = 0x90 };
+enum { RWF_WRITE = 0, RWF_READ = 1, RWF_QUICKWRITE = 2, RWF_REGISTER = 0, RWF_MEMORY = 0x10, RWF_CLOCK = 0x80, RWF_SRATE = 0x82, RWF_CHN_MUTE = 0x90 };
 enum { DEVRW_VALUE = 0, DEVRW_ALL = 1, DEVRW_A8D8 = 0x11, DEVRW_A8D16 = 0x12, DEVRW_A16D8 = 0x21, DEVRW_A16D16 = 0x22, DEVRW_BLOCK = 0x80, DEVRW_MEMSIZE = 0x81 };
 typedef struct { UINT8 funcType, rwType; UINT16 user; void* funcPtr; } DEVDEF_RWFUNC;
 typedef UINT8 (*DEVFUNC_READ_A8D8)(void*, UINT8);

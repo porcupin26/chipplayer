@@ -257,7 +257,7 @@ int main() {
             if (high - low >= .003f) std::printf("  %s: still %.4f\n", c.name, double(high - low));
             p.mute(int(c.voice), false);
         }
-        CHECK(!load(p, source("other.vgm", tunes::vgmFor(0x68, 16934400, {0x5d, 0, 0}))));
+        CHECK(!load(p, source("other.vgm", tunes::vgmFor(0xb8, 22579200, {0xc5, 0, 0, 0}))));
     }
 
     // Things that are not tunes

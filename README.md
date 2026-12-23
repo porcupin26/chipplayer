@@ -10,12 +10,12 @@ A player for the music of the Commodore 64, the Amiga, arcade machines and conso
 
 - **C64:** `.sid` tunes, also for two and three SIDs. An emulated C64 runs the tune, and reSIDfp makes the sound.
 - **Amiga:** ProTracker, TFMX, Future Composer, SoundMon, JamCracker, AHX, David Whittaker, Jochen Hippel and many more. The original replayers run on an emulated Amiga.
-- **Arcades, consoles and computers:** `.vgm` and `.vgz` files of the Mega Drive, Master System, NES, Game Boy, PC Engine, Neo Geo, MSX, PC-88 and PC-98, Sharp X1 and X68000, AdLib and Sound Blaster, and of arcade machines from Capcom, Data East, Irem, Konami, Namco, Sega, Taito and others. It knows these chips:
-  - FM: YM2151, YM2203, YM2413, YM2608, YM2610, YM2612, YM3526, YM3812, YMF262 and Y8950
-  - tones: SN76489, AY-3-8910, NES, Game Boy, HuC6280 and Konami's SCC
-  - samples: Sega PCM, OKI M6258 and M6295, uPD7759, C140, C219, K053260, K054539 and GA20
+- **Arcades, consoles and computers:** `.vgm` and `.vgz` files of the Mega Drive with its CD and 32X, Master System, NES, Game Boy, Virtual Boy, PC Engine, Neo Geo, MSX, PC-88 and PC-98, Sharp X1 and X68000, Atari, ZX Spectrum 128, Apple IIgs, AdLib and Sound Blaster, and of arcade machines from Capcom, Data East, Irem, Konami, Namco, Sega, Seta, Taito and others. It knows these chips:
+  - FM: YM2151, YM2203, YM2413, YM2608, YM2610, YM2612, YM3526, YM3812, YMF262, YMF271 and Y8950
+  - tones: SN76489, AY-3-8910 and YM2149, NES, Game Boy, HuC6280, VSU, SAA1099, Pokey and Konami's SCC
+  - samples: QSound, C352, C140, C219, Sega PCM, MultiPCM, RF5C68 and RF5C164, PWM, OKI M6258 and M6295, uPD7759, YMZ280B, K053260, K054539, X1-010, GA20 and ES5503
 
-  Other chips in a file stay silent; **INFO** names them. So do the drums inside the YM2608, whose samples belong to Yamaha, and the sound chip of the Famicom's disk system.
+  Other chips in a file stay silent; **INFO** names them. So do the drums inside the YM2608, whose samples belong to Yamaha, and the sound chip of the Famicom's disk system. QSound plays in ordinary stereo, without the filters that move a sound around the head: their tables belong to Capcom.
 - **Trackers on the PC:** XM, S3M, IT, MPTM, MED and others.
 
 It shares its engines and its look with the instruments [SidReaper](https://github.com/porcupin26/SidReaper) and [PaulaReaper](https://github.com/porcupin26/PaulaReaper).
