@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <tuple>
 #include <cstring>
 
 namespace ui {
@@ -225,11 +226,12 @@ bool App::tick(double now) {
 // --- tunes -------------------------------------------------------------------------------------------
 
 void App::refresh() {
+    leaveFormats();
     items.clear();
     listScroll = 0;
     removing = false;
     if (tab == Tab::Local) { if (bundle.empty()) listLocal(folder); else listBundle(bundle); }
-    else if (tab == Tab::Server && connected) { if (serverQuery.empty()) listServer(serverPath); else server.search(serverQuery, serverIn); }
+    else if (tab == Tab::Server && connected) { if (!serverFound) listServer(serverPath); else server.search(serverQuery, serverIn, serverFormats); }
     touchUp();
 }
 
@@ -240,6 +242,7 @@ void App::listLocal(const fs::path& where) {
         if (where != core::homeFolder() && library.empty()) listLocal(core::homeFolder());
         return;
     }
+    leaveFormats();
     folder = where;
     bundle.clear();
     items.clear();
@@ -259,6 +262,7 @@ void App::listLocal(const fs::path& where) {
 }
 
 void App::listBundle(const std::string& where) {
+    leaveFormats();
     bundle = where;
     removing = false;
     items.clear();
@@ -298,12 +302,14 @@ void App::listBundle(const std::string& where) {
 void App::connect(const std::string& where, const std::string& with) {
     const auto good = net::normalBase(where);
     if (good.empty()) { say("Type the address of a tune server"); return; }
+    leaveFormats();
     address = good;
     secret = token = with;
     connected = false;
     serverPath.clear();
     serverQuery.clear();
-    search.clear();
+    serverFound = false;
+    clearSearch();
     searchIn.clear();
     serverBack.clear();
     if (tab == Tab::Server) items.clear();
@@ -312,31 +318,92 @@ void App::connect(const std::string& where, const std::string& with) {
     touchUp();
 }
 void App::listServer(const std::string& path) {
+    leaveFormats();
     serverQuery.clear();
+    serverFound = false;
     server.browse(path);
     touchUp();
 }
 void App::doSearch() {
     setFocus(Field::None);
+    leaveFormats();
     while (!search.empty() && search.back() == ' ') search.pop_back();
-    if (search.empty()) { listServer(serverPath); return; }
-    server.search(search, searchIn);
+    if (search.empty() && formats.empty()) { listServer(serverPath); return; }
+    server.search(search, searchIn, formatList());
     touchUp();
 }
-void App::filterSearch(const std::string& in) {
-    searchIn = in;
+void App::toggleFilter(const std::string& filter) {
+    std::string on;
+    for (const auto& f : info.filters) if (filtered(f) != (f == filter)) on += (on.empty() ? "" : ",") + f;
+    searchIn = on;
     if (!search.empty()) doSearch();
     touchUp();
 }
+std::string App::formatList() const {
+    std::string all;
+    for (const auto& f : formats) all += (all.empty() ? "" : ",") + f;
+    return all;
+}
+void App::openFormats() {
+    if (picking) return;
+    setFocus(Field::None);
+    behind = std::move(items);
+    behindScroll = listScroll;
+    behindRow = listRow;
+    pickedBefore = formatList();
+    picking = true;
+    listScroll = speed = 0;
+    if (listRow >= 0 || tv) listRow = 0;
+    listFormats();
+}
+void App::listFormats() {
+    items.clear();
+    Item any;
+    any.name = "Any format";
+    items.push_back(any);
+    for (const auto& f : info.formats) { Item i; i.name = f.name; i.detail = f.detail; items.push_back(std::move(i)); }
+    touchUp();
+}
+void App::leaveFormats() {
+    if (!picking) return;
+    picking = false;
+    items = std::move(behind);
+    behind.clear();
+    listScroll = behindScroll;
+    speed = 0;
+    if (listRow >= 0) listRow = std::max(0, behindRow);
+    touchUp();
+}
+void App::closeFormats() {
+    if (!picking) return;
+    leaveFormats();
+    if (formatList() != pickedBefore) doSearch();
+}
 void App::takeListing(const net::Listing& l) {
-    serverPath = l.query.empty() ? l.path : serverPath;
+    if (picking) { // it goes behind the list of formats
+        const auto place = std::pair{listScroll, listRow};
+        std::swap(items, behind);
+        picking = false;
+        listScroll = behindScroll;
+        listRow = behindRow;
+        takeListing(l);
+        picking = true;
+        behindScroll = listScroll;
+        behindRow = listRow;
+        std::swap(items, behind);
+        std::tie(listScroll, listRow) = place;
+        return;
+    }
+    serverPath = l.found ? serverPath : l.path;
+    serverFound = l.found;
+    serverFormats = l.formats;
     serverQuery = l.query;
     serverIn = l.in;
     serverMore = l.next;
     if (tab != Tab::Server) return; // it is asked for again when the list is shown
     if (!l.more) { items.clear(); listScroll = speed = 0; if (tv) listRow = 0; }
     while (!items.empty() && items.back().more) items.pop_back();
-    if (!l.more && l.query.empty() && !l.path.empty()) { Item i; i.name = ".."; i.folder = true; i.entry.folder = true; items.push_back(i); }
+    if (!l.more && !l.found && !l.path.empty()) { Item i; i.name = ".."; i.folder = true; i.entry.folder = true; items.push_back(i); }
     for (const auto& e : l.entries) {
         Item i;
         i.name = e.name;
@@ -351,10 +418,18 @@ void App::takeListing(const net::Listing& l) {
 
 void App::choose(int row) {
     if (row < 0 || row >= int(items.size())) return;
+    if (picking) {
+        const auto it = row ? std::find(formats.begin(), formats.end(), items[size_t(row)].name) : formats.end();
+        if (!row) formats.clear();
+        else if (it != formats.end()) formats.erase(it);
+        else formats.push_back(items[size_t(row)].name);
+        touchUp();
+        return;
+    }
     const auto item = items[size_t(row)];
     if (item.more) {
         if (server.listing()) return;
-        if (serverQuery.empty()) server.browse(serverPath, serverMore); else server.search(serverQuery, serverIn, serverMore);
+        if (!serverFound) server.browse(serverPath, serverMore); else server.search(serverQuery, serverIn, serverFormats, serverMore);
         touchUp();
         return;
     }
@@ -443,10 +518,11 @@ void App::open(const std::vector<fs::path>& paths) {
 bool App::back() {
     if (focus != Field::None) { setFocus(Field::None); return true; }
     if (removing) { removing = false; touchUp(); return true; }
+    if (picking && tab == Tab::Server) { closeFormats(); return true; }
     if (stereoPage && tab == Tab::Info) { stereoPage = false; if (fromPlayer) page = Page::Player; fromPlayer = false; touchUp(); return true; }
     if (shape != Shape::Wide && page == Page::Player) { page = Page::Tunes; touchUp(); return true; }
     if (tab != Tab::Info && !items.empty() && items[0].name == "..") { choose(0); return true; }
-    if (tab == Tab::Server && !serverQuery.empty()) { search.clear(); listServer(serverPath); return true; }
+    if (tab == Tab::Server && serverFound) { clearSearch(); listServer(serverPath); return true; }
     return false;
 }
 

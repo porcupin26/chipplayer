@@ -70,7 +70,7 @@ public:
     enum class Field { None, Address, Token, Search };
     // For the tests
     static std::string usualServer;     // typed in at first
-    void show(Tab t) { tab = t; page = Page::Tunes; listScroll = 0; dirty = true; }
+    void show(Tab t) { leaveFormats(); tab = t; page = Page::Tunes; listScroll = 0; dirty = true; }
     void showStereo() { show(Tab::Info); stereoPage = true; }
     void showPlayer() { page = Page::Player; dirty = true; }
     void connect(const std::string& address, const std::string& token);
@@ -130,7 +130,15 @@ private:
     double rowHeight = 19, listHeight = 0;
     Field focus = Field::None;
     std::string address, search;
-    std::string searchIn, serverIn;             // the filter chosen, and the one of the answer on show; empty for all
+    std::string searchIn, serverIn;             // the filters that are on, with commas, and those of the answer on show; empty for everywhere
+    std::vector<std::string> formats;           // the formats ticked; none for all
+    std::string serverFormats;                  // those of the answer on show, with commas
+    bool serverFound = false;                   // the answer on show is of a search
+    bool picking = false;                       // the list of formats is open, in place of the tunes
+    std::vector<Item> behind;                   // the tunes meanwhile
+    double behindScroll = 0;
+    int behindRow = -1;
+    std::string pickedBefore;
     bool fresh = false;                         // typing replaces the text
     std::string message;
     double messageUntil = 0;
@@ -157,7 +165,14 @@ private:
     void listBundle(const std::string&);
     void listServer(const std::string& path);
     void doSearch();
-    void filterSearch(const std::string& in);
+    bool filtered(const std::string& filter) const { return ("," + searchIn + ",").find("," + filter + ",") != std::string::npos; }
+    void toggleFilter(const std::string& filter);
+    std::string formatList() const;             // the ticked ones with commas
+    void openFormats();
+    void leaveFormats();                        // back to the tunes
+    void closeFormats();                        // the same, and searches if something else is ticked now
+    void listFormats();
+    void clearSearch() { search.clear(); formats.clear(); }
     void takeListing(const net::Listing&);
     void playItem(int index);
     void step(int by);

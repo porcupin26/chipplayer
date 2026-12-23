@@ -22,12 +22,17 @@ struct Entry {
 };
 struct Listing {
     std::string path, query;          // one of them says what was asked for
-    std::string in;                   // where the query was looked for, empty for everywhere
+    bool found = false;               // it answers a search: the query may be empty if there are formats
+    std::string in, formats;          // where the query was looked for, and in which formats; with commas, empty for all
     std::vector<Entry> entries;
     std::string next;                 // where the list goes on, or empty
     bool more = false;                // it continues one that came before
 };
-struct ServerInfo { std::string name; bool search = false; std::vector<std::string> filters; }; // filters: what a search can be limited to
+struct ServerInfo { std::string name; bool search = false; 
+    std::vector<std::string> filters; // where a search can look: title, author
+    struct Format { std::string name, detail; };
+    std::vector<Format> formats;      // what a search can be limited to
+};
 
 // Pure functions, for the tests
 std::string normalBase(const std::string& typed);                         // "" when it cannot be an address
@@ -45,7 +50,7 @@ public:
 
     void connect();
     void browse(const std::string& path, const std::string& cursor = "");
-    void search(const std::string& query, const std::string& in = "", const std::string& cursor = "");
+    void search(const std::string& query, const std::string& in = "", const std::string& formats = "", const std::string& cursor = "");
     void fetch(const Entry&);
     void cancelFetch();
     bool listing() const { return list != nullptr; }
@@ -71,6 +76,6 @@ private:
     std::vector<std::unique_ptr<Task>> old;
     void start(std::unique_ptr<Task>& slot, std::function<void(Event&, const std::atomic<bool>&)>);
     void drop(std::unique_ptr<Task>& slot);
-    void ask(const std::string& call, const std::string& argument, const std::string& in, const std::string& cursor);
+    void ask(const std::string& call, const std::string& argument, const std::string& in, const std::string& formats, const std::string& cursor);
 };
 }
