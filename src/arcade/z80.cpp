@@ -85,7 +85,7 @@ void Z80::main(int op) {
         if (op == 0x76) { halted = true; --pc; return; }
         if (y == 6 || z == 6) find(8);
         if (z == 6) r[y == 6 ? 0 : y] = memory[spot];    // with the memory, H and L are themselves
-        else if (y == 6) memory[spot] = r[z];
+        else if (y == 6) store(spot, r[z]);
         else set(y, get(z));
         return;
     }
@@ -109,13 +109,13 @@ void Z80::main(int op) {
     }
     case 2:
         switch (y) {
-        case 0: memory[pair(0)] = r[A]; break;
+        case 0: store(pair(0), r[A]); break;
         case 1: r[A] = memory[pair(0)]; break;
-        case 2: memory[pair(1)] = r[A]; break;
+        case 2: store(pair(1), r[A]); break;
         case 3: r[A] = memory[pair(1)]; break;
         case 4: setWord(nextWord(), hl()); break;
         case 5: setHl(word(nextWord())); break;
-        case 6: memory[nextWord()] = r[A]; break;
+        case 6: store(nextWord(), r[A]); break;
         default: r[A] = memory[nextWord()]; break;
         }
         return;
@@ -230,10 +230,11 @@ void Z80::extended() {
         case 2: case 3: ++time; r[A] = y == 2 ? i : refresh; r[F] = uint8_t((r[F] & C) | look(r[A]) | (enabled ? P : 0)); return;
         case 4: case 5: {
             time += 10;
-            auto& m = memory[pair(2)];
-            const uint8_t was = m;
+            const uint8_t was = memory[pair(2)];
+            uint8_t m = 0;
             if (y == 4) { m = uint8_t(was >> 4 | a << 4); r[A] = uint8_t((a & 0xf0) | (was & 15)); }
             else { m = uint8_t(was << 4 | (a & 15)); r[A] = uint8_t((a & 0xf0) | was >> 4); }
+            store(pair(2), m);
             r[F] = uint8_t((r[F] & C) | look(r[A]) | even(r[A]));
             return;
         }
@@ -252,7 +253,7 @@ void Z80::block(int op) { // LDI and its kind
     switch (op & 3) {
     case 0: {
         const uint8_t v = memory[at];
-        memory[pair(1)] = v;
+        store(pair(1), v);
         setPair(1, pair(1) + by);
         setPair(0, pair(0) - 1);
         const auto n = uint8_t(v + r[A]);
@@ -271,7 +272,7 @@ void Z80::block(int op) { // LDI and its kind
     }
     case 2: {
         const uint8_t v = in(pair(0));
-        memory[at] = v;
+        store(at, v);
         --r[0];
         const int k = v + uint8_t(r[1] + by);
         r[F] = uint8_t(look(r[0]) | (v & 128 ? N : 0) | (k > 255 ? H | C : 0) | even(uint8_t((k & 7) ^ r[0])));

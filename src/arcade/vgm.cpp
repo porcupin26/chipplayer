@@ -25,7 +25,7 @@ constexpr Known chips[] = {
     {0xb4, "QSound", of(Kind::QSound), 0x8f}, {0xdc, "C352", of(Kind::C352), 0x92, .25}, {0x40, "RF5C68", of(Kind::Rf5c68), 0xc0, .6875}, {0x6c, "RF5C164", of(Kind::Rf5c164), 0xc1, .5},
     {0x68, "YMZ280B", of(Kind::Ymz280b), 0x86, .594}, {0x64, "YMF271", of(Kind::Ymf271), 0x85}, {0x88, "MultiPCM", of(Kind::MultiPcm), 0x89, .25}, {0xd8, "X1-010", of(Kind::X1010), 0x91},
     {0xc4, "VSU", of(Kind::Vsu)}, {0xc8, "SAA1099", of(Kind::Saa1099)}, {0xcc, "ES5503", of(Kind::Es5503), 0xe1, .25}, {0xb0, "Pokey", of(Kind::Pokey)}, {0x70, "PWM", of(Kind::Pwm), 0, .875}, {0x60, "YMF278B"},
-    {0xb8, "SCSP"}, {0xc0, "WonderSwan"}, {0xd0, "ES5506"}};
+    {0xb8, "SCSP"}, {0xc0, "WonderSwan", of(Kind::WonderSwan)}, {0xd0, "ES5506"}};
 
 struct Reader {
     const std::vector<uint8_t>& d;
@@ -108,6 +108,10 @@ const char* nameOf(Kind k) {
     if (k == Kind::Dac) return "Samples";
     if (k == Kind::Beeper) return "Beeper";
     if (k == Kind::SnesDsp) return "S-DSP";
+    if (k == Kind::Vrc6) return "VRC6";
+    if (k == Kind::Namco163) return "Namco 163";
+    if (k == Kind::DiskSystem) return "RP2C33";
+    if (k == Kind::Mmc5) return "MMC5";
     for (const auto& c : chips) if (c.kind == int(k)) return c.name;
     return "";
 }
@@ -131,6 +135,7 @@ std::string readVgm(const std::vector<uint8_t>& d, Recording& r) {
 
     std::array<std::array<int, 2>, 256> partOf; // by the place of the clock in the header
     for (auto& p : partOf) p = {-1, -1};
+    int disk = -1;                      // the part of the NES that came with its disks
     for (const auto& c : chips) {
         const uint32_t word = clock(c.at);
         double hz = word & 0x3fffffff;
@@ -153,7 +158,6 @@ std::string readVgm(const std::vector<uint8_t>& d, Recording& r) {
             break;
         case Kind::Ym2413: case Kind::Ym2610: p.how = {uint8_t(word >> 31)}; break;
         case Kind::Sn76489: if (version >= 0x110) p.how = {d[0x28], d[0x29], d[0x2a], uint8_t(version >= 0x151 ? d[0x2b] : 0)}; break;
-        case Kind::Nes: if (word >> 31) r.silent.push_back("the disk system's chip"); break;
         case Kind::QSound: if (hz < 5e6) { p.how = {1}; hz *= 15; } break; // old recordings, which also begin their notes in another way
         case Kind::C352: hz *= 72. / std::max<int>(1, d[0xd6]); break;
         case Kind::MultiPcm: hz *= 224. / 180; break;
@@ -164,6 +168,7 @@ std::string readVgm(const std::vector<uint8_t>& d, Recording& r) {
         if (hz < 1e4 || hz > 1e8 || (p.kind != Kind::Upd7759 && (hz < 1e5 || hz > (p.kind == Kind::QSound ? 1e8 : 6e7)))) continue;
         p.clock = hz;
         for (int k = 0; k < (word & 0x40000000 ? 2 : 1); ++k) { partOf[size_t(c.at)][size_t(k)] = int(r.parts.size()); r.parts.push_back(p); }
+        if (p.kind == Kind::Nes && word >> 31) { p.kind = Kind::DiskSystem; disk = int(r.parts.size()); r.parts.push_back(p); }
     }
     if (r.parts.empty()) {
         std::string list;
@@ -228,7 +233,12 @@ std::string readVgm(const std::vector<uint8_t>& d, Recording& r) {
         case 0x5e: case 0x5f: case 0xae: case 0xaf: put(part(0x5c, c >= 0xa0), uint16_t((c & 1) << 8 | byte(0)), byte(1)); break;
         case 0xa0: put(part(0x74, second), reg, byte(1)); break;
         case 0xb3: put(part(0x80, second), reg, byte(1)); break;
-        case 0xb4: put(part(0x84, second), reg, byte(1)); break;
+        case 0xb4:
+            if (reg < 0x20) put(part(0x84, second), reg, byte(1));
+            else if (disk >= 0 && !second && reg != 0x3f) put(&r.parts[size_t(disk)], uint16_t(reg < 0x40 ? reg + 0x60 : reg), byte(1));
+            break;
+        case 0xbc: put(part(0xc0, second), uint16_t(0x80 | reg), byte(1)); break;
+        case 0xc6: put(part(0xc0, 0), uint16_t(intoMemory | (byte(0) & 0x3f) << 8 | byte(1)), byte(2)); break;
         case 0xb9: put(part(0xa4, second), reg, byte(1)); break;
         case 0xd2: put(part(0x9c, second), uint16_t(reg << 8 | byte(1)), byte(2)); break;
         case 0xe0: dac = in.u32(p); break;

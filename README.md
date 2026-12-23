@@ -12,10 +12,11 @@ A player for the music of the Commodore 64, the Amiga, arcade machines and conso
 - **Amiga:** ProTracker, TFMX, Future Composer, SoundMon, JamCracker, AHX, David Whittaker, Jochen Hippel and many more. The original replayers run on an emulated Amiga.
 - **Arcades, consoles and computers:** `.vgm` and `.vgz` files of the Mega Drive with its CD and 32X, Master System, NES, Game Boy, Virtual Boy, PC Engine, Neo Geo, MSX, PC-88 and PC-98, Sharp X1 and X68000, Atari, ZX Spectrum 128, Apple IIgs, AdLib and Sound Blaster, and of arcade machines from Capcom, Data East, Irem, Konami, Namco, Sega, Seta, Taito and others. It knows these chips:
   - FM: YM2151, YM2203, YM2413, YM2608, YM2610, YM2612, YM3526, YM3812, YMF262, YMF271 and Y8950
-  - tones: SN76489, AY-3-8910 and YM2149, NES, Game Boy, HuC6280, VSU, SAA1099, Pokey and Konami's SCC
+  - tones: SN76489, AY-3-8910 and YM2149, NES and its disk system, Game Boy, WonderSwan, HuC6280, VSU, SAA1099, Pokey and Konami's SCC
   - samples: QSound, C352, C140, C219, Sega PCM, MultiPCM, RF5C68 and RF5C164, PWM, OKI M6258 and M6295, uPD7759, YMZ280B, K053260, K054539, X1-010, GA20 and ES5503
 
-  Other chips in a file stay silent; **INFO** names them. So do the drums inside the YM2608, whose samples belong to Yamaha, and the sound chip of the Famicom's disk system. QSound plays in ordinary stereo, without the filters that move a sound around the head: their tables belong to Capcom.
+  Other chips in a file stay silent; **INFO** names them. So do the drums inside the YM2608, whose samples belong to Yamaha. QSound plays in ordinary stereo, without the filters that move a sound around the head: their tables belong to Capcom.
+- **NES, Game Boy, PC Engine, MSX, Master System, Game Gear and ColecoVision:** `.nsf`, `.gbs`, `.hes`, `.kss` and `.sgc` files. These are programs, which run on the processor they were written for. The chips in the cartridges of the Famicom play too: VRC6, VRC7, MMC5, Namco 163, Sunsoft 5B and the disk system's.
 - **Super Nintendo:** `.spc` files. The sound processor runs along while the tune plays, with echo and all.
 - **Atari ST:** `.sndh` programs, which run on an emulated ST, with their SID voices, sync-buzzer and samples, also on the STE's sound channel; and `.ym` files.
 - **Atari 8-bit:** `.sap` programs for one or two Pokeys, and the files of its trackers (`.rmt`, `.tmc`, `.tm2`, `.cmc`, `.mpt`, `.dlt` and others).
@@ -130,7 +131,7 @@ tizen package -t wgt -s ChipPlayer -o "$PWD/dist" -- "$PWD/dist/tizen"
 
 Add `-DCHIPPLAYER_BUNDLE_TUNES=OFF` to leave out the bundled tunes.
 
-GitHub Actions builds all but the TV app on every push, and publishes a release for every tag such as `v0.8.0`. The version is in `CMakeLists.txt`.
+GitHub Actions builds all but the TV app on every push, and publishes a release for every tag such as `v0.9.0`. The version is in `CMakeLists.txt`.
 
 ### Website
 

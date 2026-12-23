@@ -3,7 +3,7 @@ if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
   set(CMAKE_BUILD_TYPE Release)
 endif()
 set(CMAKE_OSX_DEPLOYMENT_TARGET 11.0 CACHE STRING "Oldest macOS it runs on")
-project(ChipPlayer VERSION 0.8.0 LANGUAGES C CXX ASM)
+project(ChipPlayer VERSION 0.9.0 LANGUAGES C CXX ASM)
 if(MSVC)
   message(FATAL_ERROR "UADE needs GCC or Clang. On Windows build with MinGW-w64, see README.md.")
 endif()
@@ -156,7 +156,7 @@ add_library(snes STATIC ${snes_sources})
 target_include_directories(snes SYSTEM PUBLIC third_party)
 target_compile_definitions(snes PUBLIC BLARGG_LITTLE_ENDIAN=1 PRIVATE NDEBUG) # like every machine that this runs on
 target_compile_options(snes PRIVATE -w)
-add_library(chips STATIC src/arcade/chips.cpp src/arcade/snes.cpp)
+add_library(chips STATIC src/arcade/chips.cpp src/arcade/snes.cpp src/arcade/handmade.cpp)
 target_include_directories(chips PUBLIC src)
 target_link_libraries(chips PUBLIC ymfm mame snes)
 target_compile_options(chips PRIVATE -Wall -Wextra)
@@ -185,7 +185,7 @@ add_custom_command(OUTPUT "${font_data}"
 add_library(core STATIC
   src/core/files.cpp src/core/json.cpp
   src/sid/chip.cpp src/sid/tune.cpp src/arcade/vgm.cpp src/arcade/board.cpp src/arcade/voices.cpp src/arcade/hits.cpp
-  src/arcade/atari.cpp src/arcade/sap.cpp src/arcade/spectrum.cpp src/arcade/z80.cpp
+  src/arcade/atari.cpp src/arcade/sap.cpp src/arcade/spectrum.cpp src/arcade/z80.cpp src/arcade/consoles.cpp src/arcade/cpu6502.cpp src/arcade/cpugb.cpp
   src/amiga/chip.cpp src/amiga/modulefile.cpp src/amiga/amiga.cpp src/amiga/tracker.cpp src/amiga/hively.cpp src/amiga/slots.cpp
   src/amiga/samplefile.cpp src/amiga/module.cpp "${players}"
   src/player/song.cpp src/player/player.cpp src/player/bundle.cpp "${bundle}"

@@ -1,6 +1,7 @@
 #include "player/song.h"
 #include "amiga/tracker.h"
 #include "arcade/atari.h"
+#include "arcade/consoles.h"
 #include "arcade/hits.h"
 #include "arcade/snes.h"
 #include "arcade/spectrum.h"
@@ -217,22 +218,22 @@ std::string loadSong(const Source& from, const LoadOptions& o, Song& s, core::Pr
 
     std::vector<uint8_t> plain;
     const bool packed = from.data.size() > 2 && from.data[0] == 0x1f && from.data[1] == 0x8b && pr::unpack(from.data, plain); // .vgz
-    if (const auto& vgm = packed ? plain : from.data; ar::isVgm(vgm) || ar::isAtari(vgm) || ar::isSap(vgm, from.name) || ar::isSpectrum(vgm, from.name) || ar::isSpc(vgm)) {
+    if (const auto& vgm = packed ? plain : from.data; ar::isVgm(vgm) || ar::isAtari(vgm) || ar::isSap(vgm, from.name) || ar::isSpectrum(vgm, from.name) || ar::isSpc(vgm) || ar::isConsole(vgm)) {
         s.machine = Machine::Arcade;
         auto& t = s.arcade;
         const bool computer = !ar::isVgm(vgm);
         const auto run = [&](int song) { return wanted(song) - fadeSeconds; };
         const ar::AtariOptions how{o.song, o.seconds, run, known};
-        if (const auto error = ar::isSpc(vgm) ? ar::readSpc(vgm, how, t, progress) : ar::isSap(vgm, from.name) ? ar::readSap(vgm, from.name, how, t, progress) : ar::isSpectrum(vgm, from.name) ? ar::readSpectrum(vgm, from.name, how, t, progress) : computer ? ar::readAtari(vgm, how, t, progress) : ar::readVgm(vgm, t); !error.empty()) return error;
-        s.title = !from.title.empty() ? from.title : core::cleanUtf8(t.title.empty() ? core::plainName(from.name).first : t.title);
+        if (const auto error = ar::isConsole(vgm) ? ar::readConsole(vgm, how, t, progress) : ar::isSpc(vgm) ? ar::readSpc(vgm, how, t, progress) : ar::isSap(vgm, from.name) ? ar::readSap(vgm, from.name, how, t, progress) : ar::isSpectrum(vgm, from.name) ? ar::readSpectrum(vgm, from.name, how, t, progress) : computer ? ar::readAtari(vgm, how, t, progress) : ar::readVgm(vgm, t); !error.empty()) return error;
+        s.title = !from.title.empty() ? from.title : core::cleanUtf8(!t.title.empty() ? t.title : !t.game.empty() ? t.game : core::plainName(from.name).first);
         s.author = !from.author.empty() ? from.author : core::cleanUtf8(t.author);
-        s.released = core::cleanUtf8(t.game + (t.date.empty() || t.game.empty() ? "" : ", ") + t.date);
+        s.released = t.title.empty() && !t.game.empty() ? core::cleanUtf8(t.date) : core::cleanUtf8(t.game + (t.date.empty() || t.game.empty() ? "" : ", ") + t.date);
         s.format.clear();
         for (size_t i = 0; i < t.parts.size(); ++i) {
             if (i && t.parts[i].kind == t.parts[i - 1].kind) { s.format += " x 2"; continue; }
             s.format += (i ? ", " : "") + std::string(ar::nameOf(t.parts[i].kind));
         }
-        if (!t.system.empty()) s.format += ", " + core::cleanUtf8(t.system);
+        if (!t.system.empty() && s.format.compare(0, t.system.size(), t.system) && t.system.compare(0, s.format.size(), s.format)) s.format += ", " + core::cleanUtf8(t.system);
         if (!t.silent.empty()) {
             s.remark = "stays silent: ";
             for (size_t i = 0; i < t.silent.size(); ++i) s.remark += (i ? ", " : "") + t.silent[i];

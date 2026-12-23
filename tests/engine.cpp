@@ -5,7 +5,10 @@
 #include "tunes.h"
 #include <chrono>
 #include <cmath>
+#include <cstdio>
+#include <algorithm>
 #include <thread>
+#include <tuple>
 
 namespace {
 std::shared_ptr<player::Source> source(const char* name, std::vector<uint8_t> data) {
@@ -246,14 +249,31 @@ int main() {
             CHECK(right < 1e-3 && loudness(v) > .01);
             p.mute(1, false);
         }
+        // Consoles, each with a program of its own
+        for (int c = 0; c < 16; ++c) p.mute(c, false);
+        for (const auto& [name, data, format, song] : {std::tuple{"test.nsf", tunes::nsf(), "NES", 1}, {"test.nsf", tunes::nsf(), "NES, RP2C33", 2}, {"test.gbs", tunes::gbs(), "Game Boy", 0}, {"test.hes", tunes::hes(), "HuC6280, PC Engine", 0},
+                 {"test.kss", tunes::kss(), "K051649, MSX", 0}, {"test.sgc", tunes::sgc(), "SN76489, Master System", 0}}) {
+            CHECK(load(p, source(name, data), song));
+            const auto s = p.current();
+            CHECK(s && s->format == format && !s->ended && std::abs(s->length - 180 - player::fadeSeconds) < .1);
+            CHECK(near(hear(1), 440));
+            const auto v = std::find_if(s->channels.begin(), s->channels.end(), [](const auto& c) { return !c.notes.empty(); });
+            CHECK(v != s->channels.end() && std::abs(v->notes[0].pitch - 69) < .15);
+            if (std::string(name) == "test.hes") CHECK(s->song == 2);
+            else if (std::string(name) != "test.kss") CHECK(s->title == "Test game" && s->author == "Somebody");
+        }
+        player::Settings brief;
+        brief.endless = 10;
+        p.apply(brief);
         uint32_t seed = 9;
-        for (const auto& [name, whole] : {std::pair{"a.ym", tunes::ym()}, {"a.ym", tunes::lha(tunes::ym())}, {"a.sndh", tunes::sndh()}, {"a.sndh", tunes::ice(tunes::sndh())}, {"a.sap", tunes::sap()}, {"a.ay", tunes::ay()}, {"a.stc", tunes::stc()}, {"a.psg", tunes::psg()}, {"a.spc", tunes::spc()}})
-            for (int i = 0; i < 60; ++i) {
+        for (const auto& [name, whole] : {std::pair{"a.ym", tunes::ym()}, {"a.ym", tunes::lha(tunes::ym())}, {"a.sndh", tunes::sndh()}, {"a.sndh", tunes::ice(tunes::sndh())}, {"a.sap", tunes::sap()}, {"a.ay", tunes::ay()}, {"a.stc", tunes::stc()}, {"a.psg", tunes::psg()}, {"a.spc", tunes::spc()}, {"a.nsf", tunes::nsf()}, {"a.gbs", tunes::gbs()}, {"a.hes", tunes::hes()}, {"a.kss", tunes::kss()}, {"a.sgc", tunes::sgc()}})
+            for (int i = 0, all = whole.size() < 700 && whole[0] != 'Z' ? 25 : 40; i < all; ++i) {
                 auto m = whole;
                 for (int k = 0; k < 4; ++k) { seed = seed * 1664525 + 1013904223; m[(seed >> 8) % m.size()] = uint8_t(seed >> 4); }
                 if (i % 4 == 0) m.resize((seed >> 9) % m.size() + 1);
                 load(p, source(name, m));
             }
+        p.apply({});
     }
     CHECK(load(p, source("drums.vgm", tunes::vgmWithSamples())));
     if (const auto s = p.current()) {

@@ -298,4 +298,67 @@ inline std::vector<uint8_t> spc() {
     dsp[0x0c] = dsp[0x1c] = 100; dsp[0x4c] = 3; dsp[0x5d] = 3; dsp[0x6c] = 0x20;
     return v;
 }
+
+// The NES: song 1 plays A4 on the first pulse, song 2 on the disk system's wave. The play routine only counts.
+inline std::vector<uint8_t> nsf() {
+    std::vector<uint8_t> v(0x80, 0);
+    const auto text = [&](size_t at, const char* t) { while (*t) v[at++] = uint8_t(*t++); };
+    text(0, "NESM\x1a"); v[5] = 1; v[6] = 2; v[7] = 1; v[9] = v[0x0b] = 0x80; v[0x0c] = 0xf0; v[0x0d] = 0x80; v[0x6e] = 0x1a; v[0x6f] = 0x41; v[0x7b] = 4;
+    text(0x0e, "Test game"); text(0x2e, "Somebody");
+    const auto poke = [&](int at, int value) { v.insert(v.end(), {0xa9, uint8_t(value), 0x8d, uint8_t(at), uint8_t(at >> 8)}); };
+    v.insert(v.end(), {0xc9, 1, 0xf0, 21});                   // CMP #1; BEQ to the second song
+    poke(0x4015, 1); poke(0x4000, 0xbf); poke(0x4002, 253); poke(0x4003, 0);
+    v.push_back(0x60);
+    poke(0x4089, 0x80);
+    v.insert(v.end(), {0xa2, 63, 0xa9, 63, 0xe0, 32, 0xb0, 2, 0xa9, 0, 0x9d, 0x40, 0x40, 0xca, 0x10, 0xf3}); // half of the wave is high
+    poke(0x4089, 0); poke(0x4080, 0xa0); poke(0x4082, 0x08); poke(0x4083, 0x04); poke(0x4083, 0x04);
+    v.push_back(0x60);
+    v.resize(0x80 + 0xf0, 0);
+    v.insert(v.end(), {0xe6, 0x10, 0x60});
+    return v;
+}
+// The Game Boy: A4 on the first pulse, on the right only
+inline std::vector<uint8_t> gbs() {
+    std::vector<uint8_t> v(0x70, 0);
+    const auto text = [&](size_t at, const char* t) { while (*t) v[at++] = uint8_t(*t++); };
+    text(0, "GBS"); v[3] = 1; v[4] = 1; v[5] = 1; v[7] = v[9] = 0x04; v[0x0a] = 0x40; v[0x0b] = 0x04; v[0x0c] = 0xfe; v[0x0d] = 0xdf; text(0x10, "Test game"); text(0x30, "Somebody");
+    for (const auto& [reg, value] : {std::pair{0x25, 0x01}, {0x11, 0x80}, {0x12, 0xf0}, {0x13, 2048 - 298 - 1536}, {0x14, 0x86}}) v.insert(v.end(), {0x3e, uint8_t(value), 0xe0, uint8_t(reg)});
+    v.push_back(0xc9);
+    v.resize(0x70 + 0x41, 0xc9);
+    return v;
+}
+// The PC Engine: song 1 is silent, song 2 plays A4. Its tune has a loop of its own.
+inline std::vector<uint8_t> hes() {
+    std::vector<uint8_t> v(0x20, 0);
+    const auto text = [&](size_t at, const char* t) { while (*t) v[at++] = uint8_t(*t++); };
+    text(0, "HESM"); text(0x10, "DATA"); v[7] = 0x40; v[8] = 0xff; v[9] = 0xf8; v[0x15] = 1;
+    v.insert(v.end(), {0xc9, 1, 0xf0, 2, 0x80, 0xfe});        // CMP #1; BEQ on; BRA to itself
+    const auto poke = [&](int reg, int value) { v.insert(v.end(), {0xa9, uint8_t(value), 0x8d, uint8_t(reg), 0x08}); };
+    poke(0, 0); poke(1, 0xff); poke(4, 0x40); poke(4, 0);
+    for (int i = 0; i < 32; ++i) poke(6, i < 16 ? 31 : 0);
+    poke(2, 254); poke(3, 0); poke(5, 0xff); poke(4, 0x9f);
+    v.insert(v.end(), {0x80, 0xfe});
+    v.resize(0x120, 0);
+    return v;
+}
+// The MSX: A4 on the SCC, in the first song that there is
+inline std::vector<uint8_t> kss() {
+    std::vector<uint8_t> v{'K', 'S', 'C', 'C', 0, 0x40, 0, 1, 0, 0x40, 0xf0, 0x40, 0, 0, 0, 0};
+    const auto poke = [&](int at, int value) { v.insert(v.end(), {0x3e, uint8_t(value), 0x32, uint8_t(at), uint8_t(at >> 8)}); };
+    v.insert(v.end(), {0x21, 0, 0x98, 0x06, 16, 0x36, 0x7f, 0x23, 0x10, 0xfb, 0x06, 16, 0x36, 0x80, 0x23, 0x10, 0xfb});
+    poke(0x9880, 253); poke(0x9881, 0); poke(0x988a, 15); poke(0x988f, 1);
+    v.push_back(0xc9);
+    v.resize(16 + 0x100, 0xc9);
+    return v;
+}
+// The Master System: A4 on the first voice
+inline std::vector<uint8_t> sgc() {
+    std::vector<uint8_t> v(0xa0, 0);
+    const auto text = [&](size_t at, const char* t) { while (*t) v[at++] = uint8_t(*t++); };
+    text(0, "SGC\x1a"); v[4] = 1; v[9] = v[0x0b] = 4; v[0x0c] = 0x40; v[0x0d] = 4; v[0x0e] = 0xf0; v[0x0f] = 0xdf; v[0x22] = 1; v[0x23] = 2; v[0x25] = 1; text(0x40, "Test game"); text(0x60, "Somebody");
+    for (int c : {0x80 | (254 & 15), 254 >> 4, 0x90}) v.insert(v.end(), {0x3e, uint8_t(c), 0xd3, 0x7f});
+    v.push_back(0xc9);
+    v.resize(0xa0 + 0x41, 0xc9);
+    return v;
+}
 }

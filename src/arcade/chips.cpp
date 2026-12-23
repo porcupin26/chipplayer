@@ -1,4 +1,5 @@
 #include "arcade/chips.h"
+#include "arcade/handmade.h"
 #include "arcade/snes.h"
 #include "mame-chips/qsound.h"
 #include "ymfm/ymfm_opl.h"
@@ -488,6 +489,8 @@ std::unique_ptr<Chip> Chip::of(const Part& p) {
     case Kind::AtariSt: case Kind::Ay8910: return std::make_unique<Ay>(p);
     case Kind::Nes: return std::make_unique<Nes>(p);
     case Kind::QSound: return std::make_unique<Capcom>(p);
+    case Kind::Mmc5: return std::make_unique<Nes>(p); // two of the same pulses, and a level for samples
+    case Kind::Vrc6: case Kind::Namco163: case Kind::DiskSystem: case Kind::WonderSwan: return handmadeChip(p);
     default: return std::make_unique<Mame>(p);
     }
 }

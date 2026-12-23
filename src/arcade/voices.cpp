@@ -1,4 +1,5 @@
 #include "arcade/voices.h"
+#include "arcade/handmade.h"
 #include <algorithm>
 #include <cmath>
 
@@ -282,8 +283,8 @@ private:
 
 class Opll final : public Reader {
 public:
-    explicit Opll(double c) : clock(c) {}
-    int count() const override { return 9; }
+    explicit Opll(double c, int voices) : clock(c), all(voices) {}
+    int count() const override { return all; }
     void write(uint16_t reg, uint16_t wide) override {
         const auto value = uint8_t(wide);
         if (reg >= 0x20 && reg < 0x29 && value & 0x10 && !(r[reg] & 0x10)) strike(reg - 0x20);
@@ -305,6 +306,7 @@ public:
     }
 private:
     double clock;
+    int all;
     std::array<uint8_t, 0x40> r{};
 };
 
@@ -353,15 +355,15 @@ struct Fading {
 
 class Nes final : public Reader {
 public:
-    explicit Nes(double c) : clock(c) {}
-    int count() const override { return 5; }
+    explicit Nes(double c, int voices = 5) : clock(c), all(voices) {}
+    int count() const override { return all; }
     void write(uint16_t reg, uint16_t wide) override {
         const auto value = uint8_t(wide);
         if (reg >= 0x20) return;
         static constexpr uint8_t lengths[32] = {10, 254, 20, 2, 40, 4, 80, 6, 160, 8, 60, 10, 14, 12, 26, 14, 12, 16, 24, 18, 48, 20, 96, 22, 192, 24, 72, 26, 16, 28, 32, 30};
+        if (reg == 0x11 && value != r[reg]) moved = true;
         r[reg] = value;
         if (reg == 0x15) { for (int v = 0; v < 4; ++v) if (!(value >> v & 1)) fade[size_t(v)].level = 0; if (value & 16) { strike(4); sample = ((r[0x13] << 4) + 1) * 8 / rate(); } else sample = 0; }
-        if (reg == 0x11) { moved = true; }
         const int v = reg >> 2;
         if (v > 3) return;
         auto& f = fade[size_t(v)];
@@ -389,7 +391,7 @@ public:
         static constexpr const char* names[] = {"PULSE", "PULSE", "TRIANGLE", "NOISE", "DPCM"};
         static constexpr float duties[] = {.125f, .25f, .5f, .75f};
         Voice o;
-        o.name = names[v]; o.number = uint8_t(v == 1 ? 2 : 1);
+        o.name = all == 2 ? "MMC5" : names[v]; o.number = uint8_t(v == 1 ? 2 : 1);
         if (v == 4) { o.shape = Voice::Sample; o.on = sample > 0 || quiet < .02; o.level = o.on ? .7f : 0; o.pitch = float(60 + 12 * std::log2(rate() / 8000 )); return o; }
         o.shape = v == 2 ? Voice::Triangle : v == 3 ? Voice::Noise : Voice::Pulse;
         const auto& f = fade[size_t(v)];
@@ -402,6 +404,7 @@ public:
     }
 private:
     double clock;
+    int all;
     std::array<uint8_t, 0x20> r{};
     std::array<Fading, 4> fade{};
     double sample = 0, quiet = 1;
@@ -500,7 +503,7 @@ public:
     void write(uint16_t reg, uint16_t wide) override {
         const auto value = uint8_t(wide);
         const int port = reg >> 8, at = reg & 255;
-        if (port == 0 || port == 4) { if (at < 160) waves[size_t(at)] = uint8_t(((value ^ 0x80) & 255) >> 3); }
+        if (port == 0 || port == 4) { if (at < 160) waves[size_t(at)] = uint8_t(((value ^ 0x80) & 255) >> 3); if (!port && at >= 96 && at < 128) waves[size_t(at + 32)] = waves[size_t(at)]; } // the last two share one
         else if (port == 1 && at < 10) period[size_t(at)] = value;
         else if (port == 2 && at < 5) volume[size_t(at)] = value & 15;
         else if (port == 3) { for (int v = 0; v < 5; ++v) if (value >> v & 1 && !(keys >> v & 1)) strike(v); keys = value; }
@@ -511,7 +514,7 @@ public:
         std::copy_n(waves.begin() + 32 * std::min(v, 4), 32, o.wave.begin());
         o.level = keys >> v & 1 && volume[size_t(v)] ? loud(20 * std::log10(15. / volume[size_t(v)])) : 0;
         o.on = o.level > 0;
-        o.pitch = float(noteOf(clock / 32 / ((period[size_t(2 * v)] | (period[size_t(2 * v + 1)] & 15) << 8) + 1)));
+        o.pitch = float(noteOf(clock / 16 / ((period[size_t(2 * v)] | (period[size_t(2 * v + 1)] & 15) << 8) + 1)));
         return o;
     }
 private:
@@ -942,7 +945,7 @@ std::unique_ptr<Reader> Reader::of(const Recording&, const Part& p) {
     case Kind::Ym2612: case Kind::Ym2610: case Kind::Ym2203: case Kind::Ym2608: return std::make_unique<Opn>(p);
     case Kind::AtariSt: case Kind::Ay8910: return std::make_unique<AyAlone>(p);
     case Kind::Ym3812: case Kind::Ym3526: case Kind::Y8950: case Kind::Ymf262: return std::make_unique<Opl>(p);
-    case Kind::Ym2413: return std::make_unique<Opll>(p.clock);
+    case Kind::Ym2413: return std::make_unique<Opll>(p.clock, p.how[0] ? 6 : 9); // Konami's has no drums
     case Kind::Sn76489: return std::make_unique<Sn>(p.clock);
     case Kind::Nes: return std::make_unique<Nes>(p.clock);
     case Kind::GameBoy: return std::make_unique<Gb>(p.clock);
@@ -960,6 +963,8 @@ std::unique_ptr<Reader> Reader::of(const Recording&, const Part& p) {
     case Kind::Ymf271: return std::make_unique<OpxVoices>(p.clock);
     case Kind::SnesDsp: return std::make_unique<SnesVoices>();
     case Kind::Pokey: return std::make_unique<PokeyVoices>(p.clock);
+    case Kind::Mmc5: return std::make_unique<Nes>(p.clock, 2);
+    case Kind::Vrc6: case Kind::Namco163: case Kind::DiskSystem: case Kind::WonderSwan: return handmadeReader(p);
     default: return std::make_unique<Whole>(p.kind);
     }
 }

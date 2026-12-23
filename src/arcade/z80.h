@@ -18,6 +18,8 @@ public:
     virtual uint8_t in(uint16_t) { return 0xff; }
     virtual void out(uint16_t, uint8_t, uint64_t /*time*/) {}
 
+    virtual void store(uint16_t at, uint8_t v) { memory[at] = v; }
+
     void step();                        // one instruction
     void interrupt();                   // when they are allowed
 
@@ -34,7 +36,7 @@ private:
     uint8_t next() { return memory[pc++]; }
     uint16_t nextWord() { const int low = next(); return uint16_t(low | next() << 8); }
     uint16_t word(uint16_t at) const { return uint16_t(memory[at] | memory[uint16_t(at + 1)] << 8); }
-    void setWord(uint16_t at, uint16_t v) { memory[at] = uint8_t(v); memory[uint16_t(at + 1)] = uint8_t(v >> 8); }
+    void setWord(uint16_t at, uint16_t v) { store(at, uint8_t(v)); store(uint16_t(at + 1), uint8_t(v >> 8)); }
     void push(uint16_t v) { sp = uint16_t(sp - 2); setWord(sp, v); }
     uint16_t pop() { const auto v = word(sp); sp = uint16_t(sp + 2); return v; }
 
@@ -49,7 +51,7 @@ private:
         return r[n];
     }
     void set(int n, uint8_t v) {
-        if (n == 6) memory[spot] = v;
+        if (n == 6) store(spot, v);
         else if (index && n == 4) *index = uint16_t((*index & 0xff) | v << 8);
         else if (index && n == 5) *index = uint16_t((*index & 0xff00) | v);
         else r[n] = v;
