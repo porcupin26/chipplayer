@@ -49,7 +49,9 @@ std::string Remote::cleanWords(const std::string& said) {
 }
 
 void Remote::add(List& l, const std::string& id, App::Playable p) const {
-    l.nodes.push_back({tune + std::to_string(l.tunes.size()) + ":" + id, p.name, p.detail, false});
+    const int tunes = p.bundled >= 0 ? int(player::bundledTunes()[size_t(p.bundled)].lengths.size()) : p.entry.songs; // as far as anybody knows
+    const auto many = tunes > 1 ? std::to_string(tunes) + " tunes" : "";
+    l.nodes.push_back({tune + std::to_string(l.tunes.size()) + ":" + id, p.name, p.detail + (p.detail.empty() || many.empty() ? "" : " \u00b7 ") + many, false});
     l.tunes.push_back(std::move(p));
 }
 

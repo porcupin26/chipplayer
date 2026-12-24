@@ -68,7 +68,7 @@ void App::loadSettings() {
     settings.sid = player::SidModel(int(std::clamp(j["sidModel"].num(0), 0., 2.)));
     settings.amiga = pr::Model(int(std::clamp(j["amigaModel"].num(0), 0., 2.)));
     settings.endless = std::clamp(j["endlessSeconds"].num(settings.endless), 30., 1800.);
-    repeat = j["repeat"].truth();
+    repeat = j["repeat"].text() == "song" ? Repeat::Song : j["repeat"].text() == "tune" || j["repeat"].truth() ? Repeat::Tune : Repeat::Off; // it was only true or false once
     address = net::normalBase(j["server"].text());
     secret = token = j["serverToken"].text();
     bundle = j["bundle"].text();
@@ -84,7 +84,7 @@ void App::save() {
     for (size_t v = 0; v < settings.dual.side.size(); ++v) dual.set("side" + std::to_string(v + 1), int(settings.dual.side[v]));
     j.set("dualSid", dual);
     for (size_t v = 0; v < settings.pan.size(); ++v) if (settings.pan[v] <= 1) j.set("pan" + std::to_string(v + 1), settings.pan[v]);
-    j.set("endlessSeconds", settings.endless).set("repeat", repeat).set("server", server.address()).set("serverToken", server.address().empty() ? "" : secret);
+    j.set("endlessSeconds", settings.endless).set("repeat", repeat == Repeat::Song ? "song" : repeat == Repeat::Tune ? "tune" : "").set("server", server.address()).set("serverToken", server.address().empty() ? "" : secret);
     j.set("bundle", bundle);
     if (library.empty()) j.set("folder", core::toUtf8(folder));
     const auto text = j.dump();
@@ -209,7 +209,9 @@ bool App::tick(double now) {
         if (!more) touchUp();
     }
     if (player.finished() && shown && shown->complete) {
-        if (repeat) { player.seek(0); player.play(true); }
+        const bool last = shown->song >= shown->songs;
+        if (repeat == Repeat::Tune || (repeat == Repeat::Song && shown->songs < 2)) { player.seek(0); player.play(true); }
+        else if (!last || repeat == Repeat::Song) changeSong(1); // after the last one comes the first
         else if (at >= 0 && at + 1 < int(queue.size())) step(1);
         else if (wasPlaying) { wasPlaying = false; platform.playing(false, shown->title); touchUp(); }
     }

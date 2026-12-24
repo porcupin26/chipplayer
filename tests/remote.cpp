@@ -56,16 +56,44 @@ int main(int argc, char** argv) {
         app.skip(1);
         CHECK(wait(app, player, [&] { return app.now().playing && !app.now().loading; }));
         CHECK(r.children("recent", nodes, error) && nodes.size() == 1);
-        app.setRepeat(true);
-        CHECK(app.now().repeat && app.cover(64).width() == 64);
+        CHECK(app.cover(64).width() == 64);
         CHECK(r.children("mine", nodes, error) && nodes.size() == 1 && nodes[0].title == "My own");
         CHECK(r.play(nodes[0].id, error) && wait(app, player, [&] { return app.now().playing && !app.now().loading && app.now().position > 2.1; }) && !app.now().next);
         r.remember();
+        { // the tunes of a song come before the next song
+            using Repeat = ui::App::Repeat;
+            const auto end = [&] { // hears the last moment, and waits for what comes then
+                CHECK(wait(app, player, [&] { return player.current() && player.current()->complete; }));
+                app.seek(app.now().length);
+                CHECK(wait(app, player, [&] { const auto n = app.now(); return n.loading || !n.any || n.position < n.length / 2; }));
+            };
+            const auto plays = [&](int tune, const std::string& name) { return wait(app, player, [&] { const auto n = app.now(); return n.playing && !n.loading && n.song == tune && n.title == name; }); };
+            const auto own = ui::App::Playable{"My own", "", "SID", home / "tunes" / "My own.sid", {}, -1};
+            auto other = own;
+            other.name = "Another one";
+            app.playList({own, other}, 0);
+            const auto name = [&] { return app.current().name; };
+            const auto title = [&] { return app.now().title; };
+            CHECK(wait(app, player, [&] { return app.now().playing && !app.now().loading; }) && app.now().songs == 2 && app.now().song == 1);
+            const auto shown = title();
+            CHECK(plays(1, shown) && name() == "My own");
+            end(); CHECK(plays(2, shown) && name() == "My own");
+            app.setRepeat(Repeat::Song);
+            end(); CHECK(plays(1, shown) && name() == "My own");
+            app.setRepeat(Repeat::Tune);
+            end(); CHECK(plays(1, shown) && name() == "My own" && app.now().repeat == Repeat::Tune);
+            app.setRepeat(Repeat::Off);
+            end(); CHECK(plays(2, shown) && name() == "My own");
+            end(); CHECK(wait(app, player, [&] { return name() == "Another one" && app.now().playing && app.now().song == 1; }));
+            app.skip(-1); // the buttons go from song to song
+            CHECK(name() == "My own");
+            app.setRepeat(Repeat::Song); // and it is remembered
+        }
         CHECK(r.children("recent", nodes, error) && nodes.size() == 2 && nodes[0].title == "My own");
         title = nodes[1].title;
         CHECK(r.playWords("play Commando by Rob Hubbard", error) && core::lower(app.now().title) == "commando");
         CHECK(r.children("find:my own", nodes, error) && nodes.size() == 1);
-        CHECK(r.children("find:commando", nodes, error) && nodes.size() > 1 && nodes[0].title == "Commando"); // not the bionic one
+        CHECK(r.children("find:commando", nodes, error) && nodes.size() > 1 && nodes[0].title == "Commando" && nodes[0].detail.find("Rob Hubbard") == 0 && nodes[0].detail.find("19 tunes") != std::string::npos); // not the bionic one
         CHECK(!r.playWords("zzzz qqqq", error) && !error.empty());
         for (const char* bad : {"", "x", "tune:", "tune:1", "tune:9999:bundled/c64", "tune:-5:mine", "tune:0:nothing", "dir:", "dir:x"}) { error.clear(); CHECK(!r.play(bad, error) && !error.empty()); }
         error.clear();
@@ -90,12 +118,13 @@ int main(int argc, char** argv) {
         std::recursive_mutex lock;
         ui::App app(nowhere, player, home / "settings.json", home / "tunes", true);
         Remote r(app, lock, home / "recent.json");
-        CHECK(r.children("recent", nodes, error) && nodes.size() == 2 && nodes[1].title == title);
+        CHECK(r.children("recent", nodes, error) && nodes.size() == 2 && nodes[1].title == title && app.now().repeat == ui::App::Repeat::Song);
         CHECK(r.children("last", nodes, error) && nodes.size() == 1 && nodes[0].title == "My own");
         CHECK(r.playWords("", error) && app.now().title == "My own" && app.now().next);
         CHECK(wait(app, player, [&] { return app.now().playing; }));
     }
-    CHECK(core::writeFile(home / "recent.json", "[{\"name\":\"x\"},{\"bundled\":\"gone\",\"name\":\"y\"},7,{\"path\":\"/gone\",\"name\":\"z\"}]", 80));
+    const std::string odd = "[{\"name\":\"x\"},{\"bundled\":\"gone\",\"name\":\"y\"},7,{\"path\":\"/gone\",\"name\":\"z\"}]";
+    CHECK(core::writeFile(home / "recent.json", odd.data(), odd.size()));
     {
         player::Player player;
         player.prepare(48000);

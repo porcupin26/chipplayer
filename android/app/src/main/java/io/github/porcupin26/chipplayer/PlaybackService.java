@@ -50,7 +50,7 @@ import java.util.concurrent.Executors;
 /** Shows cars, watches, headsets and the lock screen what plays, does what they ask, and keeps Android from ending it. */
 public class PlaybackService extends MediaBrowserServiceCompat {
     private static final String CHANNEL = "playback", CAR = "com.google.android.projection.gearhead";
-    private static final String REPEAT = "repeat", SONG_BEFORE = "song-", SONG_AFTER = "song+";
+    private static final String REPEAT_TUNE = "repeat tune", REPEAT_SONG = "repeat song", TUNE_BEFORE = "tune-", TUNE_AFTER = "tune+";
     // Those that may see the lists, besides the system and whoever the user lets control media
     private static final Set<String> KNOWN = new HashSet<>(Arrays.asList(CAR, "com.google.android.googlequicksearchbox", "com.google.android.wearable.app",
             "com.google.android.carassistant", "com.google.android.apps.gemini", "com.android.car.media", "com.android.car.carlauncher", "com.google.android.apps.automotive.templates.host",
@@ -202,7 +202,7 @@ public class PlaybackService extends MediaBrowserServiceCompat {
         playing = s.optBoolean("playing");
         if (playing || loading) trouble = "";
         String title = s.optString("title"), author = s.optString("author"), wrong = trouble.isEmpty() ? s.optString("trouble") : trouble;
-        int song = s.optInt("song"), songs = s.optInt("songs");
+        int tune = s.optInt("song"), tunes = s.optInt("songs"); // a song is a file, and may hold several tunes
 
         long can = PlaybackStateCompat.ACTION_PLAY | PlaybackStateCompat.ACTION_PAUSE | PlaybackStateCompat.ACTION_PLAY_PAUSE | PlaybackStateCompat.ACTION_STOP
                 | PlaybackStateCompat.ACTION_PLAY_FROM_MEDIA_ID | PlaybackStateCompat.ACTION_PLAY_FROM_SEARCH;
@@ -214,12 +214,14 @@ public class PlaybackService extends MediaBrowserServiceCompat {
         PlaybackStateCompat.Builder b = new PlaybackStateCompat.Builder().setActions(can)
                 .setState(state, (long) (s.optDouble("position") * 1000), playing ? 1 : 0, SystemClock.elapsedRealtime());
         if (state == PlaybackStateCompat.STATE_ERROR) b.setErrorMessage(PlaybackStateCompat.ERROR_CODE_APP_ERROR, wrong);
-        if (songs > 1) {
-            b.addCustomAction(SONG_BEFORE, "Previous song of this file", R.drawable.ic_song_before);
-            b.addCustomAction(SONG_AFTER, "Next song of this file", R.drawable.ic_song_after);
+        int repeat = s.optInt("repeat"); // 1: the tune, 2: the song
+        if (tunes > 1) {
+            b.addCustomAction(TUNE_BEFORE, "Previous tune of this song", R.drawable.ic_song_before);
+            b.addCustomAction(TUNE_AFTER, "Next tune of this song", R.drawable.ic_song_after);
+            b.addCustomAction(REPEAT_TUNE, repeat == 1 ? "Repeat tune is on" : "Repeat tune is off", repeat == 1 ? R.drawable.ic_repeat_tune_on : R.drawable.ic_repeat_tune);
         }
-        boolean repeat = s.optBoolean("repeat");
-        b.addCustomAction(REPEAT, repeat ? "Repeat is on" : "Repeat is off", repeat ? R.drawable.ic_repeat_on : R.drawable.ic_repeat);
+        boolean again = tunes > 1 ? repeat == 2 : repeat != 0;
+        b.addCustomAction(REPEAT_SONG, again ? "Repeat song is on" : "Repeat song is off", again ? R.drawable.ic_repeat_on : R.drawable.ic_repeat);
         session.setPlaybackState(b.build());
 
         if (any || loading) {
@@ -229,10 +231,10 @@ public class PlaybackService extends MediaBrowserServiceCompat {
                 picture = Bitmap.createBitmap(Bridge.cover(512), 512, 512, Bitmap.Config.ARGB_8888);
                 pictureAddress = CoverProvider.keep(this, kind, picture);
             }
-            String more = s.optString("released");
-            if (songs > 1) more = "Song " + song + " of " + songs + (more.isEmpty() ? "" : " \u00b7 " + more);
+            // Cars show the title and the artist, and hardly ever the album, so the number of the tune goes with the artist.
+            if (tunes > 1) author = "Tune " + tune + "/" + tunes + (author.isEmpty() ? "" : " \u00b7 " + author);
             MediaMetadataCompat.Builder m = new MediaMetadataCompat.Builder().putString(MediaMetadataCompat.METADATA_KEY_TITLE, title)
-                    .putString(MediaMetadataCompat.METADATA_KEY_ARTIST, author).putString(MediaMetadataCompat.METADATA_KEY_ALBUM, more)
+                    .putString(MediaMetadataCompat.METADATA_KEY_ARTIST, author).putString(MediaMetadataCompat.METADATA_KEY_ALBUM, s.optString("released"))
                     .putBitmap(MediaMetadataCompat.METADATA_KEY_ALBUM_ART, picture);
             if (pictureAddress != null) m.putString(MediaMetadataCompat.METADATA_KEY_ALBUM_ART_URI, pictureAddress.toString()).putString(MediaMetadataCompat.METADATA_KEY_DISPLAY_ICON_URI, pictureAddress.toString());
             if (any && !loading) m.putLong(MediaMetadataCompat.METADATA_KEY_DURATION, (long) (s.optDouble("length") * 1000));
@@ -339,13 +341,15 @@ public class PlaybackService extends MediaBrowserServiceCompat {
         @Override public void onPlayFromMediaId(String id, Bundle extras) { order("id", id, 0); }
         @Override public void onPlayFromSearch(String words, Bundle extras) { order("words", words != null ? words : "", 0); }
         @Override public void onCustomAction(String action, Bundle extras) {
-            if (REPEAT.equals(action)) {
+            if (REPEAT_TUNE.equals(action) || REPEAT_SONG.equals(action)) {
                 try {
-                    Bridge.ask("repeat", "", new JSONObject(Bridge.now()).optBoolean("repeat") ? 0 : 1);
+                    JSONObject s = new JSONObject(Bridge.now());
+                    int is = s.optInt("repeat"), wanted = REPEAT_TUNE.equals(action) ? 1 : 2;
+                    Bridge.ask("repeat", "", is == wanted || (is != 0 && s.optInt("songs") < 2) ? 0 : wanted);
                 } catch (JSONException ignored) {
                 }
-            } else if (SONG_BEFORE.equals(action)) Bridge.ask("song", "", -1);
-            else if (SONG_AFTER.equals(action)) Bridge.ask("song", "", 1);
+            } else if (TUNE_BEFORE.equals(action)) Bridge.ask("song", "", -1);
+            else if (TUNE_AFTER.equals(action)) Bridge.ask("song", "", 1);
         }
     }
 

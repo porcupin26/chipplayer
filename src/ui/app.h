@@ -80,13 +80,15 @@ public:
     const std::string& serverField() const { return address; }
     const std::string& status() const { return message; }
 
-    // For whoever plays without the screen: see remote.h
+    // For whoever plays without the screen: see remote.h. A song is a file; there may be several tunes in it.
+    enum class Repeat { Off, Tune, Song };
     struct Playable { std::string name, detail, type; std::filesystem::path path; net::Entry entry; int bundled = -1; };
     struct Now {
         std::string title, author, released, format, trouble; // trouble: why nothing plays
         double length = 0, position = 0;
         int song = 0, songs = 0;
-        bool any = false, playing = false, loading = false, next = false, previous = false, repeat = false;
+        bool any = false, playing = false, loading = false, next = false, previous = false;
+        Repeat repeat = Repeat::Off;
     };
     Now now() const;
     Playable current() const;           // what the list calls the tune that plays
@@ -96,7 +98,7 @@ public:
     void seek(double seconds) { player.seek(seconds); touchUp(); }
     void otherSong(int by) { changeSong(by); }
     void stopTyping() { setFocus(Field::None); }
-    void setRepeat(bool on) { repeat = on; touchUp(); }
+    void setRepeat(Repeat r) { repeat = r; touchUp(); }
     Canvas cover(int size);             // a picture of the machine that plays
     const std::filesystem::path& ownTunes() const { return library; }
     std::string serverAddress() const { return server.address(); }
@@ -170,7 +172,7 @@ private:
     player::Settings settings;
     bool fromPlayer = false;                    // where BACK leads from there
     bool stereoPage = false;                    // in place of the INFO tab
-    bool repeat = false;
+    Repeat repeat = Repeat::Off;
     int skipped = 0;                            // tunes in a row that could not be played
     std::string trouble;                        // with the one that should play
     player::View view;

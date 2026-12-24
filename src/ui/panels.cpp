@@ -786,7 +786,7 @@ void App::drawRoll(Canvas& c) {
 // --- buttons at the bottom ----------------------------------------------------------------------------------------
 
 namespace { struct Places { Rect previous, play, next, less, more, song, repeat, time, line, total, volume; }; }
-static Places placesIn(Rect p, int shape) {
+static Places placesIn(Rect p, int shape, bool several) { // several: tunes in this song, which take two buttons to repeat
     Places a;
     if (shape == 1) { // a phone upright: the line on top, the buttons below
         const double y = p.y + 38, h = 44, x = p.x + p.w / 2;
@@ -800,6 +800,13 @@ static Places placesIn(Rect p, int shape) {
         a.song = {p.x + 35, y, x - 88 - p.x - 35 - 29, h};
         a.more = {a.song.right() + 2, y, 27, h};
         a.repeat = {p.right() - 68, y, 60, h};
+        if (several) { // one row for all of them
+            const double gap = 4, k = (p.w - 12 - 7 * gap) / 334;
+            double at = p.x + 6;
+            const auto put = [&](Rect& r, double w) { r = {at, y, w * k, h}; at += w * k + gap; };
+            put(a.less, 28); put(a.song, 42); put(a.more, 28); put(a.previous, 42); put(a.play, 58); put(a.next, 42);
+            a.repeat = {at, y, p.right() - 6 - at, h};
+        }
         return a;
     }
     const double h = shape == 0 ? 38 : 34, y = p.y + (p.h - h) / 2;
@@ -809,7 +816,8 @@ static Places placesIn(Rect p, int shape) {
     a.time = {p.x + 158, y, 42, h};
     const double right = p.right() - 10;
     a.volume = {right - (shape == 0 ? 110 : 0), y, shape == 0 ? 110. : 0., h};
-    a.repeat = {a.volume.x - (shape == 0 ? 78 : 58), y, shape == 0 ? 66. : 58., h};
+    const double wide = several ? (shape == 0 ? 104 : 92) : shape == 0 ? 66 : 58;
+    a.repeat = {a.volume.x - wide - (shape == 0 ? 12 : 0), y, wide, h};
     a.more = {a.repeat.x - 34, y, 26, h};
     a.song = {a.more.x - 52, y, 52, h};
     a.less = {a.song.x - 26, y, 26, h};
@@ -821,7 +829,8 @@ static Places placesIn(Rect p, int shape) {
 void App::drawTransport(Canvas& c) {
     const auto& t = theme();
     panel(c, transport);
-    const auto a = placesIn(transport, int(shape));
+    const bool several = shown && shown->songs > 1;
+    const auto a = placesIn(transport, int(shape), several);
     const Color ink = t.cream;
     const auto middle = [](Rect r) { return Point{r.x + r.w / 2, r.y + r.h / 2}; };
     button(c, a.previous, "", [this] { step(-1); });
@@ -837,12 +846,24 @@ void App::drawTransport(Canvas& c) {
     m = middle(a.play);
     if (on) for (double x : {-7., 2.}) c.fill({m.x + x, m.y - 8, 5, 16}, 0x1a1714);
     else c.polygon({{m.x - 6, m.y - 9}, {m.x - 6, m.y + 9}, {m.x + 9, m.y}}, ink);
-    button(c, a.repeat, "REPEAT", [this] { repeat = !repeat; }, repeat, orange);
-    if (shown && shown->songs > 1) {
+    if (!several) button(c, a.repeat, "REPEAT", [this] { repeat = repeat == Repeat::Off ? Repeat::Song : Repeat::Off; }, repeat != Repeat::Off, orange);
+    else {
+        const double w = (a.repeat.w - 3) / 2;
+        for (const auto r : {Repeat::Tune, Repeat::Song}) {
+            const bool on = repeat == r;
+            const Rect b{a.repeat.x + (r == Repeat::Song ? w + 3 : 0), a.repeat.y, w, a.repeat.h};
+            button(c, b, "", [this, r] { repeat = repeat == r ? Repeat::Off : r; }, on, orange);
+            const Color text = on ? Color(0x1a1714) : ink;
+            const double middle = b.y + b.h / 2;
+            c.text({b.x - 4, middle - 14, b.w + 8, 13}, "REPEAT", w < 43 ? 8 : 9, text, Font::Bold, Align::Center);
+            c.text({b.x - 4, middle - 1, b.w + 8, 15}, r == Repeat::Tune ? "TUNE" : "SONG", 11, text, Font::Bold, Align::Center);
+        }
+    }
+    if (several) {
         button(c, a.less, "\xe2\x97\x80", [this] { changeSong(-1); });
         button(c, a.more, "\xe2\x96\xb6", [this] { changeSong(1); });
-        c.text({a.song.x - 6, a.song.y + a.song.h / 2 - 15, a.song.w + 12, 14}, "SONG", a.song.w < 40 ? 8.5 : 9.5, t.muted, Font::Bold, Align::Center);
-        c.text({a.song.x, a.song.y + a.song.h / 2 - 1, a.song.w, 15}, std::to_string(shown->song) + "/" + std::to_string(shown->songs), 11.5, t.cream, Font::Bold, Align::Center);
+        c.text({a.song.x - 6, a.song.y + a.song.h / 2 - 15, a.song.w + 12, 14}, "TUNE", a.song.w < 45 ? 8.5 : 9.5, t.muted, Font::Bold, Align::Center);
+        c.text({a.song.x - 3, a.song.y + a.song.h / 2 - 1, a.song.w + 6, 15}, std::to_string(shown->song) + "/" + std::to_string(shown->songs), a.song.w < 45 && shown->songs > 9 ? 10.5 : 11.5, t.cream, Font::Bold, Align::Center);
     }
     if (a.volume.w > 0) {
         const double y = a.volume.y + a.volume.h / 2;
@@ -867,7 +888,7 @@ void App::drawTransport(Canvas& c) {
 
 void App::drawTransportLive(Canvas& c) {
     const auto& t = theme();
-    const auto a = placesIn(transport, int(shape));
+    const auto a = placesIn(transport, int(shape), shown && shown->songs > 1);
     c.text(a.time, clockText(view.position), 12, t.cream, Font::Mono, Align::Center);
     const double y = a.line.y + a.line.h / 2;
     const Rect s{a.line.x, y - 4, a.line.w, 8};

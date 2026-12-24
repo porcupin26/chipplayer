@@ -88,6 +88,7 @@ Android Auto hides apps that do not come from Google Play until you allow them, 
 ### Good to know
 
 - Most SID tunes never end, so they play for three minutes and fade out. Set another length under **INFO**. A server can give the real one.
+- Many songs hold several tunes. They play one after the other, and then comes the next song. **TUNE** shows which one plays and how many there are, and its arrows change it. **REPEAT TUNE** plays the one tune again and again, **REPEAT SONG** all tunes of the song. The car and the notification have the same buttons.
 - Click a voice's **ON** button, or on a phone the voice itself, to switch it off.
 - Drag the notes, or use the line below them, to move through the tune.
 - **CHIP** plays a tune on the other SID model. **MACHINE** selects the Amiga's output filter.
@@ -139,7 +140,7 @@ tizen package -t wgt -s ChipPlayer -o "$PWD/dist" -- "$PWD/dist/tizen"
 
 Add `-DCHIPPLAYER_BUNDLE_TUNES=OFF` to leave out the bundled tunes.
 
-GitHub Actions builds all but the TV app on every push, and publishes a release for every tag such as `v0.12.1`. The version is in `CMakeLists.txt`.
+GitHub Actions builds all but the TV app on every push, and publishes a release for every tag such as `v0.13.0`. The version is in `CMakeLists.txt`.
 
 ### Website
 

@@ -90,7 +90,7 @@ bool Engine::tick() {
     // The position goes on by itself for the others, so they hear of it only when it jumps.
     const double from = n.position - (n.playing ? t : 0);
     const auto text = n.title + "\n" + n.author + "\n" + n.trouble + "\n" + std::to_string(n.song) + "/" + std::to_string(n.songs) + "/" + std::to_string(int(n.length)) +
-                      (n.playing ? "P" : "p") + (n.loading ? "L" : "l") + (n.next ? "N" : "n") + (n.previous ? "B" : "b") + (n.repeat ? "R" : "r") + (n.any ? "A" : "a");
+                      (n.playing ? "P" : "p") + (n.loading ? "L" : "l") + (n.next ? "N" : "n") + (n.previous ? "B" : "b") + std::to_string(int(n.repeat)) + (n.any ? "A" : "a");
     if (text != told || std::abs(from - anchor) > 1.5) {
         told = text;
         anchor = from;
@@ -118,7 +118,7 @@ std::string Engine::state() {
     const auto n = app.now();
     auto j = core::Json::object();
     j.set("title", n.title).set("author", n.author).set("released", n.released).set("format", n.format).set("trouble", n.trouble).set("length", n.length).set("position", n.position);
-    j.set("song", n.song).set("songs", n.songs).set("any", n.any).set("playing", n.playing).set("loading", n.loading).set("next", n.next).set("previous", n.previous).set("repeat", n.repeat);
+    j.set("song", n.song).set("songs", n.songs).set("any", n.any).set("playing", n.playing).set("loading", n.loading).set("next", n.next).set("previous", n.previous).set("repeat", int(n.repeat));
     return j.dump();
 }
 
@@ -174,7 +174,7 @@ JNIEXPORT jbyteArray JNICALL Java_io_github_porcupin26_chipplayer_Bridge_command
         else if (name == "skip") app.skip(int(number));
         else if (name == "seek") app.seek(number);
         else if (name == "song") app.otherSong(int(number));
-        else if (name == "repeat") app.setRepeat(number != 0);
+        else if (name == "repeat") app.setRepeat(number == 1 ? ui::App::Repeat::Tune : number == 2 ? ui::App::Repeat::Song : ui::App::Repeat::Off);
     }
     engine->wake();
     return bytesOf(env, error);
