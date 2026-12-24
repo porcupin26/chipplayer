@@ -69,6 +69,7 @@ void App::loadSettings() {
     settings.amiga = pr::Model(int(std::clamp(j["amigaModel"].num(0), 0., 2.)));
     settings.endless = std::clamp(j["endlessSeconds"].num(settings.endless), 30., 1800.);
     repeat = j["repeat"].text() == "song" ? Repeat::Song : j["repeat"].text() == "tune" || j["repeat"].truth() ? Repeat::Tune : Repeat::Off; // it was only true or false once
+    skipShort = j["skipShort"].truth(true);
     address = net::normalBase(j["server"].text());
     secret = token = j["serverToken"].text();
     bundle = j["bundle"].text();
@@ -85,7 +86,7 @@ void App::save() {
     j.set("dualSid", dual);
     for (size_t v = 0; v < settings.pan.size(); ++v) if (settings.pan[v] <= 1) j.set("pan" + std::to_string(v + 1), settings.pan[v]);
     j.set("endlessSeconds", settings.endless).set("repeat", repeat == Repeat::Song ? "song" : repeat == Repeat::Tune ? "tune" : "").set("server", server.address()).set("serverToken", server.address().empty() ? "" : secret);
-    j.set("bundle", bundle);
+    j.set("bundle", bundle).set("skipShort", skipShort);
     if (library.empty()) j.set("folder", core::toUtf8(folder));
     const auto text = j.dump();
     if (!core::writeFile(settingsFile, text.data(), text.size())) return;
@@ -208,7 +209,7 @@ bool App::tick(double now) {
         if (shown && other) platform.playing(player.playing(), shown->title);
         if (!more) touchUp();
         // How long it is may be known only now.
-        if (shown && passed > 0 && passed < shown->songs && shown->complete && shown->length - (shown->ended ? 0 : player::fadeSeconds) < effect && repeat != Repeat::Tune &&
+        if (skipShort && shown && passed > 0 && passed < shown->songs && shown->complete && shown->length - (shown->ended ? 0 : player::fadeSeconds) < effect && repeat != Repeat::Tune &&
             (tuneAfter() || at + 1 < int(queue.size()))) goOn();
     }
     if (player.finished() && shown && shown->complete && !server.fetching()) { // and not while the next one is on its way
@@ -532,7 +533,7 @@ int App::tuneAfter() const {
     const int here = shown->song, all = shown->songs;
     for (int n = here + 1; n < here + all && (n <= all || repeat == Repeat::Song); ++n) { // after the last one comes the first
         const size_t i = size_t((n - 1) % all);
-        if (i >= lengths.size() || lengths[i] <= 0 || lengths[i] >= effect) return int(i) + 1;
+        if (!skipShort || i >= lengths.size() || lengths[i] <= 0 || lengths[i] >= effect) return int(i) + 1;
     }
     return repeat == Repeat::Song ? here : 0;
 }

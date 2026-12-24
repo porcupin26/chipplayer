@@ -283,6 +283,13 @@ void App::drawInfo(Canvas& c, Rect in) {
     c.text({x + 38, y, 64, h}, clockText(settings.endless), 12, t.bright, Font::Mono, Align::Center);
     screenButton(c, {x + 106, y, 34, h}, "+", [=] { change(settings.endless >= 60 ? 60 : 30); });
     if (platform.hasAbout()) screenButton(c, {in.right() - 78, y, 70, h}, "ABOUT", [this] { platform.about(); });
+    const bool beside = w > 520;                // a phone on its side has no room below
+    if (!beside) y += h + 6;
+    const double box = big ? 16 : 12, left = beside ? x + 170 : x, top = y + (h - box) / 2, wide = beside ? 260 : w;
+    c.frame({left + 1, top, box, box}, 0, t.bright, 1.5);
+    if (skipShort) c.fill({left + 4, top + 3, box - 6, box - 6}, t.bright);
+    c.text({left + box + 9, y, wide - box - 9, h}, "Skip tunes under 10 seconds", 12, t.bright, Font::Mono);
+    buttons.push_back({{left, y, wide, h}, [this] { skipShort = !skipShort; save(); }});
     y += h + 6;
     screenButton(c, {x, y, w, h}, "STEREO...", [this] { stereoPage = true; fromPlayer = false; listScroll = 0; });
     y += h + 8;

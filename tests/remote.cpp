@@ -109,6 +109,13 @@ int main(int argc, char** argv) {
                 end();
             }
             CHECK(music == 0 && name() == "Another one");
+            app.setSkipShort(false); // now they all play
+            app.playList({{"Commando", "", "SID", {}, {}, commando}, other}, 0);
+            CHECK(wait(app, player, [&] { return app.now().playing && !app.now().loading && app.now().songs == 19; }));
+            for (int by : {1, 1}) { app.otherSong(by); CHECK(wait(app, player, [&] { return app.now().playing && !app.now().loading; })); }
+            CHECK(app.now().song == 3 && lengths[3] < 10);
+            end(); CHECK(wait(app, player, [&] { return app.now().playing && app.now().song == 4; }));
+            app.setSkipShort(true);
             const auto beeps = tunes::ay();
             CHECK(core::writeFile(home / "Beeps.ay", beeps.data(), beeps.size()));
             app.playList({{"Beeps", "", "AY", home / "Beeps.ay", {}, -1}, other}, 0);
@@ -119,7 +126,8 @@ int main(int argc, char** argv) {
             app.otherSong(1); CHECK(wait(app, player, [&] { return app.now().playing && app.now().song == 2; })); // so was this
             app.playList({own}, 0);
             CHECK(plays(1, shown));
-            app.setRepeat(Repeat::Song); // and it is remembered
+            app.setRepeat(Repeat::Song); // and both are remembered
+            app.setSkipShort(false);
         }
         CHECK(r.children("recent", nodes, error) && nodes.size() == 2 && nodes[0].title == "My own");
         title = nodes[1].title;
@@ -150,7 +158,7 @@ int main(int argc, char** argv) {
         std::recursive_mutex lock;
         ui::App app(nowhere, player, home / "settings.json", home / "tunes", true);
         Remote r(app, lock, home / "recent.json");
-        CHECK(r.children("recent", nodes, error) && nodes.size() == 2 && nodes[1].title == title && app.now().repeat == ui::App::Repeat::Song);
+        CHECK(r.children("recent", nodes, error) && nodes.size() == 2 && nodes[1].title == title && app.now().repeat == ui::App::Repeat::Song && !app.skipsShort());
         CHECK(r.children("last", nodes, error) && nodes.size() == 1 && nodes[0].title == "My own");
         CHECK(r.playWords("", error) && app.now().title == "My own" && app.now().next);
         CHECK(wait(app, player, [&] { return app.now().playing; }));
@@ -176,6 +184,7 @@ int main(int argc, char** argv) {
         player::Player player;
         player.prepare(48000);
         ui::App app(nowhere, player, home / "slow.json", home / "tunes", true);
+        CHECK(app.skipsShort()); // as long as nobody says otherwise
         app.connect("http://127.0.0.1:" + std::to_string(ntohs(here.sin_port)), "");
         const auto far = [](const char* name) { ui::App::Playable p; p.name = name; p.entry.name = name; p.entry.files.push_back({"x.sid", std::string("files/") + name}); return p; };
         app.playList({{"My own", "", "SID", home / "tunes" / "My own.sid", {}, -1}, far("second"), far("third"), far("fourth")}, 0);

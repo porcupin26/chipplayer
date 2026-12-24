@@ -99,6 +99,8 @@ public:
     void otherSong(int by) { changeSong(by); }
     void stopTyping() { setFocus(Field::None); }
     void setRepeat(Repeat r) { repeat = r; touchUp(); }
+    void setSkipShort(bool on) { skipShort = on; touchUp(); }
+    bool skipsShort() const { return skipShort; }
     Canvas cover(int size);             // a picture of the machine that plays
     const std::filesystem::path& ownTunes() const { return library; }
     std::string serverAddress() const { return server.address(); }
@@ -205,6 +207,7 @@ private:
     void step(int by);
     void changeSong(int by);
     static constexpr double effect = 10;        // seconds: what is shorter is hardly music, and nobody wants to hear them all
+    bool skipShort = true;                      // leave those out when tunes follow one another
     int passed = 0;                             // tunes of this song that began by themselves
     int tuneAfter() const;                      // the one to go on with, or 0
     void goOn();                                // to whatever comes after this tune
