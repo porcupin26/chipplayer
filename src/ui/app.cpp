@@ -557,7 +557,7 @@ void App::open(const std::vector<fs::path>& paths) {
         if (fs::is_directory(p, ec)) { tab = Tab::Local; listLocal(fs::weakly_canonical(p, ec)); page = Page::Tunes; continue; }
         const auto [title, type] = core::plainName(core::toUtf8(p.filename()));
         const auto name = core::lower(core::toUtf8(p.filename()));
-        if (paths.size() > 1 && (!name.compare(0, 5, "smpl.") || p.extension() == ".ins")) continue; // it belongs to another one
+        if (paths.size() > 1 && (!name.compare(0, 5, "smpl.") || p.extension() == ".ins" || core::lower(core::toUtf8(p.extension())) == ".pdx")) continue; // it belongs to another one
         Item i;
         i.name = title;
         i.path = fs::weakly_canonical(p, ec);

@@ -927,12 +927,13 @@ private:
 // A chip that plays samples, shown as one voice: see hits.h
 class Whole final : public Reader {
 public:
-    explicit Whole(Kind k) : kind(k) {}
+    explicit Whole(const Part& p) : kind(p.kind), number(p.how[0]) {}
     int count() const override { return 1; }
     void write(uint16_t, uint16_t) override {}
-    Voice voice(int) const override { Voice o; o.shape = Voice::Sample; o.name = nameOf(kind); return o; }
+    Voice voice(int) const override { Voice o; o.shape = Voice::Sample; o.name = kind == Kind::Msm6258 ? "PCM" : nameOf(kind); o.number = number; return o; }
 private:
     Kind kind;
+    uint8_t number;
 };
 }
 
@@ -965,7 +966,7 @@ std::unique_ptr<Reader> Reader::of(const Recording&, const Part& p) {
     case Kind::Pokey: return std::make_unique<PokeyVoices>(p.clock);
     case Kind::Mmc5: return std::make_unique<Nes>(p.clock, 2);
     case Kind::Vrc6: case Kind::Namco163: case Kind::DiskSystem: case Kind::WonderSwan: return handmadeReader(p);
-    default: return std::make_unique<Whole>(p.kind);
+    default: return std::make_unique<Whole>(p);
     }
 }
 int voicesOf(const Part& p) { return Reader::of({}, p)->count(); }

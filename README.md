@@ -21,6 +21,7 @@ A player for the music of the Commodore 64, the Amiga, arcade machines and conso
 - **Atari ST:** `.sndh` programs, which run on an emulated ST, with their SID voices, sync-buzzer and samples, also on the STE's sound channel; and `.ym` files.
 - **Atari 8-bit:** `.sap` programs for one or two Pokeys, and the files of its trackers (`.rmt`, `.tmc`, `.tm2`, `.cmc`, `.mpt`, `.dlt` and others).
 - **ZX Spectrum and Amstrad CPC:** `.ay` programs for the sound chip and for the beeper, the files of the trackers (`.pt1`, `.pt2`, `.pt3`, `.stc`, `.stp`, `.asc`, `.sqt`, `.psc`), also for two sound chips, and `.vtx` and `.psg` files.
+- **Sharp X68000:** `.mdx` files, with the samples in their `.pdx` files, which have to lie beside them. The eight voices of the YM2151 play as MXDRV has them play, with one voice for samples, or eight.
 - **Trackers on the PC:** XM, S3M, IT, MPTM, MED and others.
 
 It shares its engines and its look with the instruments [SidReaper](https://github.com/porcupin26/SidReaper) and [PaulaReaper](https://github.com/porcupin26/PaulaReaper).

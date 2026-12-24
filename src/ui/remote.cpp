@@ -70,7 +70,7 @@ bool Remote::fetch(const std::string& id, List& l, std::string& error) {
         if (!own.empty()) core::listFolder(own, files);
         for (auto& f : files) {
             const auto name = core::lower(core::toUtf8(f.path.filename()));
-            if (f.folder || begins(name, "smpl.") || core::lower(core::toUtf8(f.path.extension())) == ".ins" || !holds(name, words)) continue; // it belongs to another one
+            if (f.folder || begins(name, "smpl.") || core::lower(core::toUtf8(f.path.extension())) == ".ins" || core::lower(core::toUtf8(f.path.extension())) == ".pdx" || !holds(name, words)) continue; // it belongs to another one
             App::Playable p;
             p.name = f.name;
             p.detail = f.detail;

@@ -252,6 +252,29 @@ inline std::vector<uint8_t> ay() {
     }
     return v;
 }
+// The Sharp X68000: A4 on the first FM voice, on the left, again and again; and a sample on the ninth voice, from the file below
+inline std::vector<uint8_t> mdx() {
+    std::vector<uint8_t> v;
+    for (char c : {'T', 'e', 's', 't', ' ', 't', 'o', 'n', 'e', '\r', '\n', '\x1a', 'd', 'r', 'u', 'm', 's', '\0'}) v.push_back(uint8_t(c));
+    const size_t base = v.size();
+    v.resize(base + 20);
+    const auto here = [&](size_t at) { v[base + at] = uint8_t((v.size() - base) >> 8); v[base + at + 1] = uint8_t(v.size() - base); };
+    const auto add = [&](std::initializer_list<int> bytes) { for (int b : bytes) v.push_back(uint8_t(b)); };
+    here(2);
+    add({0xff, 200, 0xfd, 1, 0xfc, 1, 0xfb, 15, 0xf8, 8, 0xf6, 2, 0, 0xb6, 47, 0xf5, 0xff, 0xfb, 0xf1, 0xff, 0xf5}); // tempo, sound, side, volume, length; twice a note; all over again
+    for (size_t k = 1; k < 8; ++k) { here(2 + 2 * k); add({0xf1, 0}); }
+    here(18);
+    add({0xfc, 3, 0xed, 4, 0x83, 23, 0x17, 0xf1, 0xff, 0xfa}); // on both sides, at 15.6 kHz, the fourth sample
+    here(0);
+    add({1, 7, 1, 1, 1, 1, 1, 0, 127, 127, 127, 31, 31, 31, 31, 0, 0, 0, 0, 0, 0, 0, 0, 15, 15, 15, 15});
+    return v;
+}
+inline std::vector<uint8_t> pdx() {
+    std::vector<uint8_t> v(96 * 8);
+    v[3 * 8 + 2] = 3; v[3 * 8 + 6] = 8;           // from byte 768 on, 2048 bytes
+    for (int i = 0; i < 2048; ++i) v.push_back(i / 4 % 2 ? 0x99 : 0x11);
+    return v;
+}
 // Two calls of the player for each row: a tune of Sound Tracker with one long A4
 inline std::vector<uint8_t> stc() {
     std::vector<uint8_t> v(0x1b, ' ');

@@ -168,12 +168,15 @@ void App::drawArcadeChips(Canvas& c, bool live) {
     const bool wide = shape == Shape::Wide;
     const Rect levels = wide ? Rect{a.right() - 200, a.y + 42, 190, 8} : Rect{a.right() - 130, a.y + 40, 120, 6};
     if (!live) {
-        const size_t n = shown ? shown->arcade.parts.size() : 0;
+        std::vector<const ar::Part*> parts; // the X68000 mixes its eight voices before its only chip for samples
+        if (shown) for (const auto& p : shown->arcade.parts) if (parts.empty() || p.kind != ar::Kind::Msm6258 || parts.back()->kind != p.kind) parts.push_back(&p);
+        const size_t n = parts.size();
         panel(c, a, n > 1 ? "SOUND CHIPS" : "SOUND CHIP", gold);
         if (wide) c.text({levels.x, a.y + 20, 80, 14}, "LEVEL", 10.5, t.muted, Font::Bold);
         const double each = wide ? 150 : (levels.x - a.x - 16) / double(std::clamp<size_t>(n, 1, 3));
         for (size_t k = 0; k < n && k < (wide ? 5u : 3u); ++k) {
-            const auto& p = shown->arcade.parts[k];
+            const auto& p = *parts[k];
+            const double clock = p.kind == ar::Kind::Msm6258 ? 8e6 : p.clock;
             const Rect chip{a.x + 12 + double(k) * each, a.y + 24, each - 14, wide ? 40. : 38.};
             const int pins = int(chip.w / 11);
             for (int i = 0; i < pins; ++i) {
@@ -185,7 +188,7 @@ void App::drawArcadeChips(Canvas& c, bool live) {
             c.gradient(body, 0x3c3c40, 0x1c1c20, 2);
             c.text(body, ar::nameOf(p.kind), wide ? 13 : 10.5, 0xe0e0e4, Font::Mono, Align::Center);
             char text[40];
-            if (p.clock < 1e5) std::snprintf(text, sizeof text, "%.0f kHz", p.clock / 1e3); else std::snprintf(text, sizeof text, "%.2f MHz", p.clock / 1e6);
+            if (clock < 1e5) std::snprintf(text, sizeof text, "%.0f kHz", clock / 1e3); else std::snprintf(text, sizeof text, "%.2f MHz", clock / 1e6);
             c.text({chip.x, chip.bottom() + 3, chip.w, 14}, text, 10.5, t.muted, Font::Regular, Align::Center);
         }
         if (wide && shown && n < 4) c.text({a.x + 20 + double(n) * each, a.y + 34, levels.x - a.x - 40 - double(n) * each, 18}, shown->arcade.system, 12.5, t.cream);

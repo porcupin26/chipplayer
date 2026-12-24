@@ -11,10 +11,11 @@ namespace ar {
 constexpr int fineness = 16;
 constexpr double tickRate = 44100 * fineness; // sixteen parts of VGM's own unit of time
 
+// Msm6258 is the one of the X68000, with samples that have been unpacked; Okim6258 the same chip as games feed it.
 enum class Kind : uint8_t { Ym2151, SegaPcm, Upd7759, Okim6258, Okim6295, K054539, C140, C219, K053260, Ga20,
     Ym2612, Sn76489, Nes, HuC6280, GameBoy, Ym2610, Ym2203, Ym2608, Ay8910, Ym3812, Ym3526, Y8950, Ymf262, Ym2413, K051649,
-    QSound, C352, Rf5c68, Rf5c164, Ymz280b, Ymf271, MultiPcm, X1010, Vsu, Saa1099, Es5503, Pokey, Pwm, AtariSt, Dac, Beeper, SnesDsp, Vrc6, Namco163, DiskSystem, Mmc5, WonderSwan };
-constexpr bool isRow(Kind k) { return k == Kind::Dac || k == Kind::Beeper; } // of numbers, 16 bits each, that a stream brings
+    QSound, C352, Rf5c68, Rf5c164, Ymz280b, Ymf271, MultiPcm, X1010, Vsu, Saa1099, Es5503, Pokey, Pwm, AtariSt, Dac, Beeper, SnesDsp, Vrc6, Namco163, DiskSystem, Mmc5, WonderSwan, Msm6258 };
+constexpr bool isRow(Kind k) { return k == Kind::Dac || k == Kind::Beeper || k == Kind::Msm6258; } // of numbers, 16 bits each, that a stream brings
 
 struct Write {
     enum What : uint8_t { Register, Memory, Stream };

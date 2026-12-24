@@ -233,6 +233,31 @@ int main() {
         if (const auto s = p.current()) CHECK(s->format == "AY-3-8910" && std::abs(s->length - 64 * 2 / 50. - player::fadeSeconds) < .01 && std::abs(s->channels[0].notes[0].pitch - 69) < .1 && s->channels[1].notes.empty() && near(hear(0), 440));
         CHECK(load(p, source("test.psg", tunes::psg())));
         if (const auto s = p.current()) CHECK(s->ended && std::abs(s->length - 2.02) < .01 && near(hear(0), 440));
+        // The Sharp X68000, whose samples are in a second file
+        for (int c = 0; c < 9; ++c) p.mute(c, false);
+        for (const bool drums : {true, false}) {
+            auto two = source("test.MDX", tunes::mdx());
+            if (drums) two->others["drums.pdx"] = tunes::pdx();
+            CHECK(load(p, two));
+            const auto s = p.current();
+            CHECK(s && s->title == "Test tone" && s->format == (drums ? "YM2151, MSM6258, Sharp X68000" : "YM2151, Sharp X68000") && !s->ended && s->remark.empty() == drums);
+            const double beat = 1024. * 56 / 4000000;
+            CHECK(std::abs(s->length - 4 * 48 * beat - player::fadeSeconds) < .1);
+            CHECK(s->channels.size() == (drums ? 9 : 8) && s->channels[0].notes.size() > 3 && s->channels[1].notes.empty() && std::abs(s->channels[0].notes[0].pitch - 69) < .15);
+            if (drums) {
+                CHECK(s->channels[8].notes.size() > 3 && std::abs(s->channels[8].notes[1].start - 48 * beat) < .01 && std::abs(s->channels[8].notes[0].end - 4096 / 15625.) < .01);
+                player::View now;
+                p.view(now);
+                CHECK(std::string(now.voices[8].name) == "PCM" && now.voices[8].number == 1);
+                const auto both = play(p, .5);
+                double right = 0;
+                for (size_t i = 1; i < both.size(); i += 2) right = std::max(right, double(std::abs(both[i])));
+                CHECK(right > .003); // the sample alone, as the note is on the left
+                p.mute(8, true);
+            }
+            CHECK(near(hear(0), 440)); // also after a jump, which must not wake a voice that is off
+            p.mute(8, false);
+        }
         // The Super Nintendo, whose machine runs along
         for (int c = 0; c < 8; ++c) p.mute(c, false);
         CHECK(load(p, source("test.spc", tunes::spc())));
@@ -266,12 +291,14 @@ int main() {
         brief.endless = 10;
         p.apply(brief);
         uint32_t seed = 9;
-        for (const auto& [name, whole] : {std::pair{"a.ym", tunes::ym()}, {"a.ym", tunes::lha(tunes::ym())}, {"a.sndh", tunes::sndh()}, {"a.sndh", tunes::ice(tunes::sndh())}, {"a.sap", tunes::sap()}, {"a.ay", tunes::ay()}, {"a.stc", tunes::stc()}, {"a.psg", tunes::psg()}, {"a.spc", tunes::spc()}, {"a.nsf", tunes::nsf()}, {"a.gbs", tunes::gbs()}, {"a.hes", tunes::hes()}, {"a.kss", tunes::kss()}, {"a.sgc", tunes::sgc()}})
+        for (const auto& [name, whole] : {std::pair{"a.ym", tunes::ym()}, {"a.ym", tunes::lha(tunes::ym())}, {"a.sndh", tunes::sndh()}, {"a.sndh", tunes::ice(tunes::sndh())}, {"a.sap", tunes::sap()}, {"a.ay", tunes::ay()}, {"a.stc", tunes::stc()}, {"a.psg", tunes::psg()}, {"a.spc", tunes::spc()}, {"a.nsf", tunes::nsf()}, {"a.gbs", tunes::gbs()}, {"a.hes", tunes::hes()}, {"a.kss", tunes::kss()}, {"a.sgc", tunes::sgc()}, {"a.mdx", tunes::mdx()}})
             for (int i = 0, all = whole.size() < 700 && whole[0] != 'Z' ? 25 : 40; i < all; ++i) {
                 auto m = whole;
                 for (int k = 0; k < 4; ++k) { seed = seed * 1664525 + 1013904223; m[(seed >> 8) % m.size()] = uint8_t(seed >> 4); }
                 if (i % 4 == 0) m.resize((seed >> 9) % m.size() + 1);
-                load(p, source(name, m));
+                auto s = source(name, m);
+                s->others["drums.pdx"] = i % 3 ? tunes::pdx() : m;
+                load(p, s);
             }
         p.apply({});
     }

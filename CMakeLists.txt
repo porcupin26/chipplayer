@@ -185,7 +185,7 @@ add_custom_command(OUTPUT "${font_data}"
 add_library(core STATIC
   src/core/files.cpp src/core/json.cpp
   src/sid/chip.cpp src/sid/tune.cpp src/arcade/vgm.cpp src/arcade/board.cpp src/arcade/voices.cpp src/arcade/hits.cpp
-  src/arcade/atari.cpp src/arcade/sap.cpp src/arcade/spectrum.cpp src/arcade/z80.cpp src/arcade/consoles.cpp src/arcade/cpu6502.cpp src/arcade/cpugb.cpp
+  src/arcade/atari.cpp src/arcade/sap.cpp src/arcade/spectrum.cpp src/arcade/mdx.cpp src/arcade/z80.cpp src/arcade/consoles.cpp src/arcade/cpu6502.cpp src/arcade/cpugb.cpp
   src/amiga/chip.cpp src/amiga/modulefile.cpp src/amiga/amiga.cpp src/amiga/tracker.cpp src/amiga/hively.cpp src/amiga/slots.cpp
   src/amiga/samplefile.cpp src/amiga/module.cpp "${players}"
   src/player/song.cpp src/player/player.cpp src/player/bundle.cpp "${bundle}"

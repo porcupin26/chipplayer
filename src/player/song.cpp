@@ -4,6 +4,7 @@
 #include "arcade/consoles.h"
 #include "arcade/hits.h"
 #include "arcade/snes.h"
+#include "arcade/mdx.h"
 #include "arcade/spectrum.h"
 #include "core/files.h"
 #include <algorithm>
@@ -218,27 +219,38 @@ std::string loadSong(const Source& from, const LoadOptions& o, Song& s, core::Pr
 
     std::vector<uint8_t> plain;
     const bool packed = from.data.size() > 2 && from.data[0] == 0x1f && from.data[1] == 0x8b && pr::unpack(from.data, plain); // .vgz
-    if (const auto& vgm = packed ? plain : from.data; ar::isVgm(vgm) || ar::isAtari(vgm) || ar::isSap(vgm, from.name) || ar::isSpectrum(vgm, from.name) || ar::isSpc(vgm) || ar::isConsole(vgm)) {
+    if (const auto& vgm = packed ? plain : from.data; ar::isVgm(vgm) || ar::isAtari(vgm) || ar::isSap(vgm, from.name) || ar::isSpectrum(vgm, from.name) || ar::isSpc(vgm) || ar::isConsole(vgm) || ar::isMdx(vgm, from.name)) {
         s.machine = Machine::Arcade;
         auto& t = s.arcade;
         const bool computer = !ar::isVgm(vgm);
         const auto run = [&](int song) { return wanted(song) - fadeSeconds; };
         const ar::AtariOptions how{o.song, o.seconds, run, known};
-        if (const auto error = ar::isConsole(vgm) ? ar::readConsole(vgm, how, t, progress) : ar::isSpc(vgm) ? ar::readSpc(vgm, how, t, progress) : ar::isSap(vgm, from.name) ? ar::readSap(vgm, from.name, how, t, progress) : ar::isSpectrum(vgm, from.name) ? ar::readSpectrum(vgm, from.name, how, t, progress) : computer ? ar::readAtari(vgm, how, t, progress) : ar::readVgm(vgm, t); !error.empty()) return error;
+        pr::ModuleFile beside; // it finds the samples of an .mdx
+        const auto mdx = [&] {
+            beside.name = from.name;
+            beside.others = from.others;
+            beside.folder = from.folder;
+            const auto pdx = ar::pdxOf(vgm);
+            return ar::readMdx(vgm, pdx.empty() ? nullptr : beside.find(pdx), how, t, progress);
+        };
+        if (const auto error = ar::isMdx(vgm, from.name) ? mdx() : ar::isConsole(vgm) ? ar::readConsole(vgm, how, t, progress) : ar::isSpc(vgm) ? ar::readSpc(vgm, how, t, progress) : ar::isSap(vgm, from.name) ? ar::readSap(vgm, from.name, how, t, progress) : ar::isSpectrum(vgm, from.name) ? ar::readSpectrum(vgm, from.name, how, t, progress) : computer ? ar::readAtari(vgm, how, t, progress) : ar::readVgm(vgm, t); !error.empty()) return error;
         s.title = !from.title.empty() ? from.title : core::cleanUtf8(!t.title.empty() ? t.title : !t.game.empty() ? t.game : core::plainName(from.name).first);
         s.author = !from.author.empty() ? from.author : core::cleanUtf8(t.author);
         s.released = t.title.empty() && !t.game.empty() ? core::cleanUtf8(t.date) : core::cleanUtf8(t.game + (t.date.empty() || t.game.empty() ? "" : ", ") + t.date);
         s.format.clear();
         for (size_t i = 0; i < t.parts.size(); ++i) {
-            if (i && t.parts[i].kind == t.parts[i - 1].kind) { s.format += " x 2"; continue; }
+            size_t n = 1;
+            while (i + n < t.parts.size() && t.parts[i + n].kind == t.parts[i].kind) ++n;
             s.format += (i ? ", " : "") + std::string(ar::nameOf(t.parts[i].kind));
+            if (n > 1 && t.parts[i].kind != ar::Kind::Msm6258) s.format += " x " + std::to_string(n); // that one is a single chip, whose voices are mixed before
+            i += n - 1;
         }
         if (!t.system.empty() && s.format.compare(0, t.system.size(), t.system) && t.system.compare(0, s.format.size(), s.format)) s.format += ", " + core::cleanUtf8(t.system);
         if (!t.silent.empty()) {
             s.remark = "stays silent: ";
             for (size_t i = 0; i < t.silent.size(); ++i) s.remark += (i ? ", " : "") + t.silent[i];
         }
-        if (!computer) t.gain = ar::evenGain(t); // the others are all of one machine, and have to stay the same when the rest arrives
+        if (!computer || ar::isMdx(vgm, from.name)) t.gain = ar::evenGain(t); // the others are all of one machine, and have to stay the same when the rest arrives
         s.songs = t.songs; s.song = t.song;
         s.recorded = t.end / ar::tickRate;
         s.ended = !t.loops;

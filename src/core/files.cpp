@@ -99,7 +99,7 @@ const std::set<std::string>& known() {
             "8svx", "aif", "aiff", "iff", "wav", "gz", "lha", "lzh", "lzx", "pp", "xz", "zip", "bz2", "mmcmp",
             "sid", "psid", "rsid", "vgm", "vgz", "ym", "sndh",
             "sap", "cmc", "cm3", "cmr", "cms", "dmc", "dlt", "mpt", "mpd", "rmt", "tmc", "tm8", "tm2",
-            "ay", "emul", "vtx", "psg", "pt1", "pt2", "stc", "asc", "sqt", "psc", "stp2", "spc", "nsf", "gbs", "hes", "kss", "sgc"};
+            "ay", "emul", "vtx", "psg", "pt1", "pt2", "stc", "asc", "sqt", "psc", "stp2", "spc", "nsf", "gbs", "hes", "mdx", "kss", "sgc"};
         for (const auto& p : pr::amigaPrefixes()) names.insert(p);
         return names;
     }();
@@ -141,7 +141,7 @@ bool listFolder(const fs::path& folder, std::vector<FileEntry>& entries, bool al
         if (name.empty() || name[0] == '.') continue;
         if (it->is_directory(ignored)) { entries.push_back({name, "", it->path(), true}); continue; }
         const auto dot = name.find('.');
-        if (dot != std::string::npos && (lower(name.substr(0, dot)) == "smpl" || lower(name.substr(name.rfind('.') + 1)) == "ins")) continue; // the second half of a module
+        if (dot != std::string::npos && (lower(name.substr(0, dot)) == "smpl" || lower(name.substr(name.rfind('.') + 1)) == "ins" || lower(name.substr(name.rfind('.') + 1)) == "pdx")) continue; // the second half of a module
         if (!all && !isTuneName(name)) continue;
         auto [title, type] = plainName(name);
         for (auto& c : type) c = char(std::toupper(static_cast<unsigned char>(c)));

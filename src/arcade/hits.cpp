@@ -11,6 +11,19 @@ constexpr double unknown = .25 * tickRate; // for a sample that ends by a mark i
 }
 
 std::vector<Hit> hitsOf(const Recording& tune, const Part& p) {
+    if (p.kind == Kind::Msm6258) { // each stream is a sample, and says by which note it is called
+        std::vector<Hit> all;
+        bool open = false;
+        for (const auto& w : p.writes) {
+            if (w.what != Write::Stream) continue;
+            const auto& s = p.streams[w.reg];
+            if (open) all.back().end = std::min(all.back().end, double(w.time));
+            open = !s.stop && s.rate > 0;
+            if (open) all.push_back({double(w.time), w.time + std::max(.02, s.count / s.rate) * tickRate, float(36 + s.reg)});
+        }
+        if (all.empty()) all.push_back({0, 1, 60});
+        return all;
+    }
     if (isRow(p.kind)) { // nobody says where a sample begins, but it can be heard
         std::vector<Hit> heard;
         const auto& b = tune.banks[0];

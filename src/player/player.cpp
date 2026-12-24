@@ -121,7 +121,7 @@ bool Player::poll() {
     std::lock_guard<std::mutex> guard(lock);
     if (now && now->machine == Machine::Amiga) kept.push_back(now);
     const double was = place;
-    now = s;
+    const auto before = std::exchange(now, s); // the board still reads from it until it has the longer one
     if (s->machine == Machine::Arcade) {
         if (first) board.open(&s->arcade); else board.extend(&s->arcade, uint32_t(was * ar::tickRate));
     }

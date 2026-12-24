@@ -262,6 +262,35 @@ private:
     bool silent = false;
 };
 
+// --- samples in a Sharp X68000 --------------------------------------------------------------------------
+
+// Numbers again, but with a side, and with the filters behind the chip: bass and treble are both cut.
+class X68Samples final : public Chip {
+public:
+    explicit X68Samples(const Part& p) { rate = p.clock; }
+    void reset() override { now = 0; pan = 3; in = thin = thinner = a1 = a2 = b1 = b2 = c1 = 0; }
+    void write(uint16_t reg, uint16_t value) override { if (reg) pan = value; else now = int16_t(value); }
+    void sample(int32_t& left, int32_t& right) override {
+        const double x = now, low = x - in + (1 - 33. / 1024) * thin;
+        in = x;
+        const double high = low - thin + (1 - 25. / 4096) * thinner;
+        thin = low;
+        thinner = high;
+        const double a = (26 * (high + 2 * a1 + a2) + 1537 * b1 - 617 * b2) / 1024;
+        a2 = a1; a1 = high; b2 = b1;
+        const double b = (356 * (a + b1) + 312 * c1) / 1024;
+        b1 = a; c1 = b;
+        const auto v = silent ? 0 : int32_t(b);
+        left = pan & 1 ? v : 0;
+        right = pan & 2 ? v : 0;
+    }
+    void mute(uint32_t voices) override { silent = voices & 1; }
+private:
+    int now = 0, pan = 3;
+    double in = 0, thin = 0, thinner = 0, a1 = 0, a2 = 0, b1 = 0, b2 = 0, c1 = 0;
+    bool silent = false;
+};
+
 // --- the NES -------------------------------------------------------------------------------------------------
 
 class Nes final : public Chip {
@@ -486,6 +515,7 @@ std::unique_ptr<Chip> Chip::of(const Part& p) {
     case Kind::Ym2413: if (p.how[0]) return std::make_unique<Yamaha<ymfm::ds1001>>(p); return std::make_unique<Yamaha<ymfm::ym2413>>(p);
     case Kind::SnesDsp: return snesChip(p);
     case Kind::Dac: case Kind::Beeper: return std::make_unique<Dac>(p);
+    case Kind::Msm6258: return std::make_unique<X68Samples>(p);
     case Kind::AtariSt: case Kind::Ay8910: return std::make_unique<Ay>(p);
     case Kind::Nes: return std::make_unique<Nes>(p);
     case Kind::QSound: return std::make_unique<Capcom>(p);
