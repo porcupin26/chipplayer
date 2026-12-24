@@ -27,6 +27,8 @@ It shares its engines and its look with the instruments [SidReaper](https://gith
 
 **Try it in your browser: [chipplayer.dsys.org](https://chipplayer.dsys.org)**
 
+Questions, ideas or a tune that sounds wrong? Join the [discussions](https://github.com/porcupin26/chipplayer/discussions).
+
 ## Install
 
 Get the file for your system from the [releases](https://github.com/porcupin26/chipplayer/releases).
