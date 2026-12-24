@@ -237,7 +237,7 @@ int main() {
         for (int c = 0; c < 9; ++c) p.mute(c, false);
         for (const bool drums : {true, false}) {
             auto two = source("test.MDX", tunes::mdx());
-            if (drums) two->others["drums.pdx"] = tunes::pdx();
+            if (drums) two->others["drums-.pdx"] = tunes::pdx(); // signs do not count
             CHECK(load(p, two));
             const auto s = p.current();
             CHECK(s && s->title == "Test tone" && s->format == (drums ? "YM2151, MSM6258, Sharp X68000" : "YM2151, Sharp X68000") && !s->ended && s->remark.empty() == drums);

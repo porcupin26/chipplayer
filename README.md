@@ -143,7 +143,7 @@ tizen package -t wgt -s ChipPlayer -o "$PWD/dist" -- "$PWD/dist/tizen"
 
 Add `-DCHIPPLAYER_BUNDLE_TUNES=OFF` to leave out the bundled tunes.
 
-GitHub Actions builds all but the TV app on every push, and publishes a release for every tag such as `v0.13.3`. The version is in `CMakeLists.txt`.
+GitHub Actions builds all but the TV app on every push, and publishes a release for every tag such as `v0.14.0`. The version is in `CMakeLists.txt`.
 
 ### Website
 

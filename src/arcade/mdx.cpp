@@ -33,14 +33,17 @@ bool layoutOf(const Bytes& d, Layout& l) {
     while (at < d.size() && d[at] != 0x1a && at < 4096) ++at; // no letter of a Japanese text has such a byte
     if (at >= d.size() || d[at] != 0x1a) return false;
     l.title = at;
-    l.pdx = ++at;
+    ++at;
+    static constexpr char marked[] = "\0crypt\r\n\x1a"; // the songs of one game have this between, though nothing in them is hidden
+    if (at + 9 < d.size() && !std::memcmp(&d[at], marked, 9)) at += 9;
+    l.pdx = at;
     while (at < d.size() && d[at] && at < l.pdx + 256) ++at;
     if (at >= d.size() || d[at]) return false;
     l.base = ++at;
     if (at + 20 > d.size()) return false;
     l.voices = l.base + size_t(word(d, at));
     const int first = word(d, at + 2);
-    l.count = first >= 2 + 2 * allVoices ? allVoices : fmVoices + 1;
+    l.count = std::min(first, word(d, at)) >= 2 + 2 * allVoices ? allVoices : fmVoices + 1; // whatever comes first, the notes or the sounds
     for (int i = 0; i < l.count; ++i) l.tracks[size_t(i)] = l.base + size_t(word(d, at + 2 + 2 * size_t(i)));
     return first >= 2 + 2 * (fmVoices + 1) && l.tracks[0] < d.size() && l.voices <= d.size();
 }

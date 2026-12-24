@@ -8,6 +8,7 @@
 #include "arcade/spectrum.h"
 #include "core/files.h"
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstring>
 
@@ -177,6 +178,29 @@ void arcadeNotes(Song& s) {
     if (!most.empty()) { std::nth_element(most.begin(), most.begin() + std::ptrdiff_t(most.size() / 2), most.end()); s.rate = 1 / most[most.size() / 2]; }
 }
 
+// The samples of an .mdx. Whoever stored them may have changed the signs in the name, or a server may have sent those that belong to it.
+const std::vector<uint8_t>* samplesOf(pr::ModuleFile& f, const std::string& name) {
+    if (const auto* exact = f.find(name)) return exact;
+    const auto letters = [](const std::string& s) { std::string t; for (unsigned char c : core::lower(s)) if (std::isalnum(c) || c >= 0x80) t += char(c); return t; };
+    const auto isPdx = [](const std::string& s) { return s.size() > 4 && core::lower(s.substr(s.size() - 4)) == ".pdx"; };
+    const std::vector<uint8_t>* only = nullptr;
+    int count = 0;
+    for (const auto& [other, data] : f.others) {
+        if (!isPdx(other)) continue;
+        if (letters(other) == letters(name)) return &data;
+        only = &data;
+        ++count;
+    }
+    if (count == 1) return only;
+    std::error_code ec;
+    if (!f.folder.empty())
+        for (std::filesystem::directory_iterator it(f.folder, std::filesystem::directory_options::skip_permission_denied, ec), end; !ec && it != end; it.increment(ec)) {
+            const auto other = core::toUtf8(it->path().filename());
+            if (isPdx(other) && letters(other) == letters(name)) return f.find(other);
+        }
+    return nullptr;
+}
+
 bool looksLikeSid(const Source& f) {
     return f.data.size() > 0x76 && (!std::memcmp(f.data.data(), "PSID", 4) || !std::memcmp(f.data.data(), "RSID", 4));
 }
@@ -231,7 +255,7 @@ std::string loadSong(const Source& from, const LoadOptions& o, Song& s, core::Pr
             beside.others = from.others;
             beside.folder = from.folder;
             const auto pdx = ar::pdxOf(vgm);
-            return ar::readMdx(vgm, pdx.empty() ? nullptr : beside.find(pdx), how, t, progress);
+            return ar::readMdx(vgm, pdx.empty() ? nullptr : samplesOf(beside, pdx), how, t, progress);
         };
         if (const auto error = ar::isMdx(vgm, from.name) ? mdx() : ar::isConsole(vgm) ? ar::readConsole(vgm, how, t, progress) : ar::isSpc(vgm) ? ar::readSpc(vgm, how, t, progress) : ar::isSap(vgm, from.name) ? ar::readSap(vgm, from.name, how, t, progress) : ar::isSpectrum(vgm, from.name) ? ar::readSpectrum(vgm, from.name, how, t, progress) : computer ? ar::readAtari(vgm, how, t, progress) : ar::readVgm(vgm, t); !error.empty()) return error;
         s.title = !from.title.empty() ? from.title : core::cleanUtf8(!t.title.empty() ? t.title : !t.game.empty() ? t.game : core::plainName(from.name).first);
