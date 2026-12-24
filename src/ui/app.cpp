@@ -211,7 +211,7 @@ bool App::tick(double now) {
         if (shown && passed > 0 && passed < shown->songs && shown->complete && shown->length - (shown->ended ? 0 : player::fadeSeconds) < effect && repeat != Repeat::Tune &&
             (tuneAfter() || at + 1 < int(queue.size()))) goOn();
     }
-    if (player.finished() && shown && shown->complete) {
+    if (player.finished() && shown && shown->complete && !server.fetching()) { // and not while the next one is on its way
         goOn();
     }
     if (!message.empty() && now > messageUntil) { message.clear(); touchUp(); }

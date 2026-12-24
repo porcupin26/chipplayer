@@ -6,6 +6,11 @@
 #include "ui/remote.h"
 #include <chrono>
 #include <thread>
+#ifndef _WIN32
+#include <arpa/inet.h>
+#include <sys/socket.h>
+#include <unistd.h>
+#endif
 
 namespace {
 struct Nowhere final : ui::Platform {
@@ -160,6 +165,30 @@ int main(int argc, char** argv) {
         Remote r(app, lock, home / "recent.json");
         CHECK(r.children("recent", nodes, error) && nodes.empty() && r.resume(error) && app.now().loading);
     }
+#ifndef _WIN32
+    { // a server takes its time: the song after this one is asked for once, and not the one after that as well
+        const int slow = socket(AF_INET, SOCK_STREAM, 0);
+        sockaddr_in here{};
+        here.sin_family = AF_INET;
+        here.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        socklen_t size = sizeof here;
+        CHECK(!bind(slow, reinterpret_cast<sockaddr*>(&here), size) && !listen(slow, 8) && !getsockname(slow, reinterpret_cast<sockaddr*>(&here), &size)); // it never answers
+        player::Player player;
+        player.prepare(48000);
+        ui::App app(nowhere, player, home / "slow.json", home / "tunes", true);
+        app.connect("http://127.0.0.1:" + std::to_string(ntohs(here.sin_port)), "");
+        const auto far = [](const char* name) { ui::App::Playable p; p.name = name; p.entry.name = name; p.entry.files.push_back({"x.sid", std::string("files/") + name}); return p; };
+        app.playList({{"My own", "", "SID", home / "tunes" / "My own.sid", {}, -1}, far("second"), far("third"), far("fourth")}, 0);
+        CHECK(wait(app, player, [&] { return app.now().playing && player.current()->complete; }));
+        app.otherSong(1);
+        CHECK(wait(app, player, [&] { return app.now().playing && app.now().song == 2 && player.current()->complete; }));
+        app.seek(app.now().length);
+        CHECK(wait(app, player, [&] { return app.current().name != "My own"; }));
+        for (int i = 0; i < 50; ++i) app.tick(now());
+        CHECK(app.current().name == "second" && app.now().loading);
+        close(slow);
+    }
+#endif
     fs::remove_all(home);
     std::printf(failures ? "%d failed\n" : "all good\n", failures);
     return failures != 0;
