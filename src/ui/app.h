@@ -204,6 +204,10 @@ private:
     void playItem(int index);
     void step(int by);
     void changeSong(int by);
+    static constexpr double effect = 10;        // seconds: what is shorter is hardly music, and nobody wants to hear them all
+    int passed = 0;                             // tunes of this song that began by themselves
+    int tuneAfter() const;                      // the one to go on with, or 0
+    void goOn();                                // to whatever comes after this tune
     void toggle();
     void changed();                             // of the settings
     void setFocus(Field);

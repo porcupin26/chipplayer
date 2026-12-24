@@ -87,6 +87,33 @@ int main(int argc, char** argv) {
             end(); CHECK(wait(app, player, [&] { return name() == "Another one" && app.now().playing && app.now().song == 1; }));
             app.skip(-1); // the buttons go from song to song
             CHECK(name() == "My own");
+            // Sound effects are left out, whether their lengths are known before or only when they are open.
+            const auto& tunes = player::bundledTunes();
+            const int commando = int(std::find_if(tunes.begin(), tunes.end(), [](const auto& t) { return t.title == "Commando" && t.folder == "c64"; }) - tunes.begin());
+            const auto& lengths = tunes[size_t(commando)].lengths;
+            app.playList({{"Commando", "", "SID", {}, {}, commando}, other}, 0);
+            CHECK(wait(app, player, [&] { return app.now().playing && !app.now().loading; }) && app.now().songs == 19);
+            int before = 0, music = 0;
+            for (double l : lengths) music += l >= 10;
+            for (int i = 0; i < 25 && name() == "Commando"; ++i) {
+                CHECK(wait(app, player, [&] { return !app.now().loading && app.now().playing && app.now().song != before; }));
+                if (name() != "Commando") break;
+                before = app.now().song;
+                CHECK(lengths[size_t(before - 1)] >= 10);
+                --music;
+                end();
+            }
+            CHECK(music == 0 && name() == "Another one");
+            const auto beeps = tunes::ay();
+            CHECK(core::writeFile(home / "Beeps.ay", beeps.data(), beeps.size()));
+            app.playList({{"Beeps", "", "AY", home / "Beeps.ay", {}, -1}, other}, 0);
+            CHECK(wait(app, player, [&] { return app.now().playing && app.now().songs == 2; }) && app.now().song == 1); // it was asked for
+            end(); CHECK(wait(app, player, [&] { return name() == "Another one" && app.now().playing; }));
+            app.playList({{"Beeps", "", "AY", home / "Beeps.ay", {}, -1}}, 0);
+            CHECK(wait(app, player, [&] { return app.now().playing && app.now().songs == 2; }));
+            app.otherSong(1); CHECK(wait(app, player, [&] { return app.now().playing && app.now().song == 2; })); // so was this
+            app.playList({own}, 0);
+            CHECK(plays(1, shown));
             app.setRepeat(Repeat::Song); // and it is remembered
         }
         CHECK(r.children("recent", nodes, error) && nodes.size() == 2 && nodes[0].title == "My own");

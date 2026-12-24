@@ -207,13 +207,12 @@ bool App::tick(double now) {
         if (!more && dragging && held.tune) { dragging = undecided = false; target = -1; travelled = true; } // that was another tune
         if (shown && other) platform.playing(player.playing(), shown->title);
         if (!more) touchUp();
+        // How long it is may be known only now.
+        if (shown && passed > 0 && passed < shown->songs && shown->complete && shown->length - (shown->ended ? 0 : player::fadeSeconds) < effect && repeat != Repeat::Tune &&
+            (tuneAfter() || at + 1 < int(queue.size()))) goOn();
     }
     if (player.finished() && shown && shown->complete) {
-        const bool last = shown->song >= shown->songs;
-        if (repeat == Repeat::Tune || (repeat == Repeat::Song && shown->songs < 2)) { player.seek(0); player.play(true); }
-        else if (!last || repeat == Repeat::Song) changeSong(1); // after the last one comes the first
-        else if (at >= 0 && at + 1 < int(queue.size())) step(1);
-        else if (wasPlaying) { wasPlaying = false; platform.playing(false, shown->title); touchUp(); }
+        goOn();
     }
     if (!message.empty() && now > messageUntil) { message.clear(); touchUp(); }
 
@@ -473,6 +472,7 @@ void App::choose(int row) {
 void App::playItem(int index) {
     if (index < 0 || index >= int(queue.size())) return;
     at = index;
+    passed = 0;
     const auto& item = queue[size_t(at)];
     message.clear();
     trouble.clear();
@@ -527,8 +527,25 @@ void App::step(int by) {
     if (by < 0 && player.position() > 3 && shown) { player.seek(0); player.play(true); touchUp(); return; }
     if (at + by >= 0 && at + by < int(queue.size())) playItem(at + by);
 }
+int App::tuneAfter() const {
+    const auto& lengths = player.source()->lengths;
+    const int here = shown->song, all = shown->songs;
+    for (int n = here + 1; n < here + all && (n <= all || repeat == Repeat::Song); ++n) { // after the last one comes the first
+        const size_t i = size_t((n - 1) % all);
+        if (i >= lengths.size() || lengths[i] <= 0 || lengths[i] >= effect) return int(i) + 1;
+    }
+    return repeat == Repeat::Song ? here : 0;
+}
+void App::goOn() {
+    const int next = repeat == Repeat::Tune ? shown->song : tuneAfter();
+    if (next == shown->song) { player.seek(0); player.play(true); }
+    else if (next) { ++passed; player.open(player.source(), next); touchUp(); }
+    else if (at >= 0 && at + 1 < int(queue.size())) step(1);
+    else if (wasPlaying) { wasPlaying = false; platform.playing(false, shown->title); touchUp(); }
+}
 void App::changeSong(int by) {
     if (!shown || shown->songs < 2 || player.loading()) return;
+    passed = 0;
     player.open(player.source(), (shown->song - 1 + by + shown->songs) % shown->songs + 1);
     touchUp();
 }
