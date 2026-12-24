@@ -59,6 +59,9 @@ struct Recording {
 
 const char* nameOf(Kind);
 bool isVgm(const std::vector<uint8_t>&);
+double volumeOf(Kind);                  // beside other chips
+// The end of the writes at `time` has been reached. Plays them once more from `loopTime`, where each part was at its `loopWrite`, and on into the fade.
+void finish(Recording&, const std::vector<size_t>& loopWrite, uint32_t time, uint32_t loopTime, bool looped);
 // Takes an unpacked file. Returns a message when it cannot be played.
 std::string readVgm(const std::vector<uint8_t>&, Recording&);
 }

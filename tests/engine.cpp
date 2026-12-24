@@ -233,6 +233,27 @@ int main() {
         if (const auto s = p.current()) CHECK(s->format == "AY-3-8910" && std::abs(s->length - 64 * 2 / 50. - player::fadeSeconds) < .01 && std::abs(s->channels[0].notes[0].pitch - 69) < .1 && s->channels[1].notes.empty() && near(hear(0), 440));
         CHECK(load(p, source("test.psg", tunes::psg())));
         if (const auto s = p.current()) CHECK(s->ended && std::abs(s->length - 2.02) < .01 && near(hear(0), 440));
+        // The PC-98, with the player's own drums
+        for (const bool two : {false, true}) {
+            for (int c = 0; c < 24; ++c) p.mute(c, false);
+            CHECK(load(p, source("test.s98", tunes::s98(two))));
+            const auto s = p.current();
+            CHECK(s && s->title == "Test tone" && s->author == (two ? "Somebody" : "") && s->released.empty() && s->format == (two ? "YM2608" : "YM2608") && s->remark.empty());
+            CHECK(!s->ended && std::abs(s->length - 2 - player::fadeSeconds) < .01 && s->channels.size() == 16);
+            CHECK(std::abs(s->channels[6].notes[0].pitch - 69) < .15 && s->channels[9].notes.size() >= 2 && std::abs(s->channels[9].notes[0].start - .5) < .01 && s->channels[10].notes.size() >= 2 && s->channels[11].notes.empty());
+            const auto after = [&](double at) { p.seek(at); const auto v = play(p, .06); double left = 0, right = 0; for (size_t i = 0; i + 1 < v.size(); i += 2) { left += v[i] * v[i]; right += v[i + 1] * v[i + 1]; } return std::pair{left, right}; };
+            p.mute(6, true);
+            CHECK(after(.3).first < 1e-3);
+            const auto [left, right] = after(.499);
+            CHECK(left > .02 && right > .01 && left > right * 1.05); // both drums are on the left, and the bass drum on the right as well
+            p.mute(9, true);
+            CHECK(after(.499).first > .001 && after(.499).second < 1e-4);
+            p.mute(10, true);
+            CHECK(after(.499).first < 1e-4);
+            p.mute(6, false);
+            CHECK(near(hear(0), 440));
+        }
+        for (int c = 0; c < 24; ++c) p.mute(c, false);
         // The Sharp X68000, whose samples are in a second file
         for (int c = 0; c < 9; ++c) p.mute(c, false);
         for (const bool drums : {true, false}) {
@@ -291,7 +312,7 @@ int main() {
         brief.endless = 10;
         p.apply(brief);
         uint32_t seed = 9;
-        for (const auto& [name, whole] : {std::pair{"a.ym", tunes::ym()}, {"a.ym", tunes::lha(tunes::ym())}, {"a.sndh", tunes::sndh()}, {"a.sndh", tunes::ice(tunes::sndh())}, {"a.sap", tunes::sap()}, {"a.ay", tunes::ay()}, {"a.stc", tunes::stc()}, {"a.psg", tunes::psg()}, {"a.spc", tunes::spc()}, {"a.nsf", tunes::nsf()}, {"a.gbs", tunes::gbs()}, {"a.hes", tunes::hes()}, {"a.kss", tunes::kss()}, {"a.sgc", tunes::sgc()}, {"a.mdx", tunes::mdx()}})
+        for (const auto& [name, whole] : {std::pair{"a.ym", tunes::ym()}, {"a.ym", tunes::lha(tunes::ym())}, {"a.sndh", tunes::sndh()}, {"a.sndh", tunes::ice(tunes::sndh())}, {"a.sap", tunes::sap()}, {"a.ay", tunes::ay()}, {"a.stc", tunes::stc()}, {"a.psg", tunes::psg()}, {"a.spc", tunes::spc()}, {"a.nsf", tunes::nsf()}, {"a.gbs", tunes::gbs()}, {"a.hes", tunes::hes()}, {"a.kss", tunes::kss()}, {"a.sgc", tunes::sgc()}, {"a.mdx", tunes::mdx()}, {"a.s98", tunes::s98(true)}})
             for (int i = 0, all = whole.size() < 700 && whole[0] != 'Z' ? 25 : 40; i < all; ++i) {
                 auto m = whole;
                 for (int k = 0; k < 4; ++k) { seed = seed * 1664525 + 1013904223; m[(seed >> 8) % m.size()] = uint8_t(seed >> 4); }

@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <cstring>
 #include <initializer_list>
+#include <string>
 #include <vector>
 
 namespace tunes {
@@ -252,6 +253,20 @@ inline std::vector<uint8_t> ay() {
     }
     return v;
 }
+// What a PC-98 wrote to its YM2608: A4 on the PSG for a second, a bass drum and a snare after half of it, and round again from the start
+inline std::vector<uint8_t> s98(bool two = false) {
+    std::vector<uint8_t> v{'S', '9', '8', uint8_t(two ? '3' : '1'), 10, 0, 0, 0, uint8_t(two ? 0xe8 : 0), uint8_t(two ? 3 : 0), 0, 0, 0, 0, 0, 0};
+    const auto word = [&](uint32_t n) { for (int i = 0; i < 4; ++i) v.push_back(uint8_t(n >> 8 * i)); };
+    const uint32_t start = two ? 0x40 : 0x20, size = 37;
+    word(start + size); word(start); word(start); word(two ? 2 : 0);
+    if (two) { word(4); word(7987200); word(0); word(0); word(5); word(3579545); word(0); word(0); }
+    for (int b : {0, 0, 28, 0, 1, 1, 0, 7, 0x3e, 0, 8, 15, 0, 0x11, 0x3f, 0, 0x18, 0xdf, 0, 0x19, 0x9f, 0xfe, 48, 0, 0x10, 3, 0xfe, 47, 0xff, 0xfd}) v.push_back(uint8_t(b)); // 50 steps; 49 and one
+    v.resize(start + size);
+    for (char c : std::string(two ? "[S98]\xef\xbb\xbftitle=Test tone\nartist=Somebody\ngame=unknown\n" : "Test tone")) v.push_back(uint8_t(c));
+    v.push_back(0);
+    return v;
+}
+
 // The Sharp X68000: A4 on the first FM voice, on the left, again and again; and a sample on the ninth voice, from the file below
 inline std::vector<uint8_t> mdx() {
     std::vector<uint8_t> v;

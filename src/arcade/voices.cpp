@@ -72,7 +72,7 @@ public:
         six = kind == Kind::Ym2612 || kind == Kind::Ym2608 || p.how[0];
         fm = kind == Kind::Ym2203 ? 3 : six ? 6 : 4;
         ssg = kind == Kind::Ym2612 ? 0 : 3;
-        drums = kind == Kind::Ym2610 ? 6 : 0;
+        drums = kind == Kind::Ym2610 || (kind == Kind::Ym2608 && p.how[0]) ? 6 : 0;
         delta = kind == Kind::Ym2610 || kind == Kind::Ym2608;
         ay.clock = kind == Kind::Ym2203 ? clock / 2 : clock / 4;
         pan.fill(3);
@@ -95,7 +95,11 @@ public:
         const int adpcmB = kind == Kind::Ym2608 ? 0x100 : 0x10;
         if (delta && reg == adpcmB && value & 0x80) { strike(fm + ssg + drums); bLeft = length(adpcmB); }
         if (delta && reg == adpcmB && value & 1) bLeft = 0;
-        if (drums && reg == 0x100) for (int d = 0; d < 6; ++d) if (value >> d & 1) {
+        if (kind == Kind::Ym2608 && drums && reg == 0x10) for (int d = 0; d < 6; ++d) if (value >> d & 1) {
+            static constexpr double lengths[6] = {.048, .069, .5, .041, .138, .028};
+            if (value & 0x80) left[size_t(d)] = 0; else { strike(fm + ssg + d); left[size_t(d)] = lengths[d]; }
+        }
+        if (kind == Kind::Ym2610 && reg == 0x100) for (int d = 0; d < 6; ++d) if (value >> d & 1) {
             if (value & 0x80) left[size_t(d)] = 0;
             else { strike(fm + ssg + d); left[size_t(d)] = (double(r[size_t(0x120 + d)] | r[size_t(0x128 + d)] << 8) - (r[size_t(0x110 + d)] | r[size_t(0x118 + d)] << 8) + 1) * 512 / (clock / 432); }
         }
@@ -122,8 +126,16 @@ public:
             return o;
         }
         if (v >= fm + ssg) {
-            const int d = v - fm - ssg, how = r[size_t(0x108 + d)];
+            const int d = v - fm - ssg, how = r[size_t((kind == Kind::Ym2608 ? 0x18 : 0x108) + d)];
             Voice o;
+            if (kind == Kind::Ym2608) {
+                static constexpr const char* names[6] = {"Bass drum", "Snare", "Cymbal", "Hi-hat", "Tom", "Rim"};
+                static constexpr float places[6] = {36, 40, 58, 54, 45, 49};
+                o.shape = Voice::Sample; o.name = names[d]; o.number = 1; o.on = left[size_t(d)] > 0; o.pitch = places[d];
+                o.left = how & 0x80; o.right = how & 0x40;
+                o.level = o.on ? loud(((63 - (r[0x11] & 63)) + (31 - (how & 31))) * .75) : 0;
+                return o;
+            }
             o.shape = Voice::Sample; o.name = "ADPCM"; o.number = uint8_t(d + 1); o.on = left[size_t(d)] > 0;
             o.left = how & 0x80; o.right = how & 0x40;
             o.level = o.on ? loud(((63 - (r[0x101] & 63)) + (31 - (how & 31))) * .75) : 0;

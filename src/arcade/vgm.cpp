@@ -117,6 +117,34 @@ const char* nameOf(Kind k) {
     return "";
 }
 
+double volumeOf(Kind k) { for (const auto& c : chips) if (c.kind == int(k)) return c.volume; return 1; }
+
+void finish(Recording& r, const std::vector<size_t>& loopWrite, uint32_t time, uint32_t loopTime, bool looped) {
+    for (auto& p : r.parts) // whether the drums inside the chip are used
+        if (p.kind == Kind::Ym2608) p.how[0] = std::any_of(p.writes.begin(), p.writes.end(), [](const Write& w) { return w.what == Write::Register && w.reg == 0x10 && w.value & 0x3f && !(w.value & 0x80); });
+    r.length = r.end = time;
+    const uint32_t round = time - loopTime;
+    if (!looped || round < tickRate / 10) return;
+
+    // Round again, and on into the fade
+    r.loops = true;
+    r.length = time + round;
+    r.end = r.length + uint32_t(5 * tickRate);
+    for (size_t k = 0; k < r.parts.size(); ++k) {
+        auto& all = r.parts[k].writes;
+        const size_t once = all.size();
+        const bool changes = r.parts[k].kind == Kind::Rf5c68 || r.parts[k].kind == Kind::Rf5c164; // its memory, as the tune goes on
+        bool full = false;
+        for (uint32_t by = round; loopTime + by < r.end && !full; by += round)
+            for (size_t i = loopWrite[k]; i < once; ++i) {
+                auto w = all[i];
+                w.time += by;
+                if (w.time >= r.end || all.size() > mostWrites) { full = true; break; }
+                if (w.what != Write::Memory || changes) all.push_back(w);
+            }
+    }
+}
+
 bool isVgm(const std::vector<uint8_t>& d) { return d.size() > 0x40 && !std::memcmp(d.data(), "Vgm ", 4); }
 
 std::string readVgm(const std::vector<uint8_t>& d, Recording& r) {
@@ -379,29 +407,7 @@ std::string readVgm(const std::vector<uint8_t>& d, Recording& r) {
         r.parts.erase(r.parts.begin() + std::ptrdiff_t(i));
         loopWrite.erase(loopWrite.begin() + std::ptrdiff_t(i));
     }
-    for (const auto& p : r.parts) // these sounds are in the chip, and belong to Yamaha
-        if (p.kind == Kind::Ym2608 && std::any_of(p.writes.begin(), p.writes.end(), [](const Write& w) { return w.what == Write::Register && w.reg == 0x10 && w.value & 0x3f && !(w.value & 0x80); })) { r.silent.push_back("the YM2608's own drums"); break; }
-    r.length = r.end = time;
-    const uint32_t round = time - loopTime;
-    if (!looped || round < tickRate / 10) return {};
-
-    // Round again, and on into the fade
-    r.loops = true;
-    r.length = time + round;
-    r.end = r.length + uint32_t(5 * tickRate);
-    for (size_t k = 0; k < r.parts.size(); ++k) {
-        auto& all = r.parts[k].writes;
-        const size_t once = all.size();
-        const bool changes = r.parts[k].kind == Kind::Rf5c68 || r.parts[k].kind == Kind::Rf5c164; // its memory, as the tune goes on
-        bool full = false;
-        for (uint32_t by = round; loopTime + by < r.end && !full; by += round)
-            for (size_t i = loopWrite[k]; i < once; ++i) {
-                auto w = all[i];
-                w.time += by;
-                if (w.time >= r.end || all.size() > mostWrites) { full = true; break; }
-                if (w.what != Write::Memory || changes) all.push_back(w);
-            }
-    }
+    finish(r, loopWrite, time, loopTime, looped);
     return {};
 }
 }

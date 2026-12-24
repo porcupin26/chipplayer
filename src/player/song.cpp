@@ -5,6 +5,7 @@
 #include "arcade/hits.h"
 #include "arcade/snes.h"
 #include "arcade/mdx.h"
+#include "arcade/s98.h"
 #include "arcade/spectrum.h"
 #include "core/files.h"
 #include <algorithm>
@@ -243,10 +244,10 @@ std::string loadSong(const Source& from, const LoadOptions& o, Song& s, core::Pr
 
     std::vector<uint8_t> plain;
     const bool packed = from.data.size() > 2 && from.data[0] == 0x1f && from.data[1] == 0x8b && pr::unpack(from.data, plain); // .vgz
-    if (const auto& vgm = packed ? plain : from.data; ar::isVgm(vgm) || ar::isAtari(vgm) || ar::isSap(vgm, from.name) || ar::isSpectrum(vgm, from.name) || ar::isSpc(vgm) || ar::isConsole(vgm) || ar::isMdx(vgm, from.name)) {
+    if (const auto& vgm = packed ? plain : from.data; ar::isVgm(vgm) || ar::isS98(vgm) || ar::isAtari(vgm) || ar::isSap(vgm, from.name) || ar::isSpectrum(vgm, from.name) || ar::isSpc(vgm) || ar::isConsole(vgm) || ar::isMdx(vgm, from.name)) {
         s.machine = Machine::Arcade;
         auto& t = s.arcade;
-        const bool computer = !ar::isVgm(vgm);
+        const bool computer = !ar::isVgm(vgm) && !ar::isS98(vgm);
         const auto run = [&](int song) { return wanted(song) - fadeSeconds; };
         const ar::AtariOptions how{o.song, o.seconds, run, known};
         pr::ModuleFile beside; // it finds the samples of an .mdx
@@ -257,7 +258,7 @@ std::string loadSong(const Source& from, const LoadOptions& o, Song& s, core::Pr
             const auto pdx = ar::pdxOf(vgm);
             return ar::readMdx(vgm, pdx.empty() ? nullptr : samplesOf(beside, pdx), how, t, progress);
         };
-        if (const auto error = ar::isMdx(vgm, from.name) ? mdx() : ar::isConsole(vgm) ? ar::readConsole(vgm, how, t, progress) : ar::isSpc(vgm) ? ar::readSpc(vgm, how, t, progress) : ar::isSap(vgm, from.name) ? ar::readSap(vgm, from.name, how, t, progress) : ar::isSpectrum(vgm, from.name) ? ar::readSpectrum(vgm, from.name, how, t, progress) : computer ? ar::readAtari(vgm, how, t, progress) : ar::readVgm(vgm, t); !error.empty()) return error;
+        if (const auto error = ar::isMdx(vgm, from.name) ? mdx() : ar::isConsole(vgm) ? ar::readConsole(vgm, how, t, progress) : ar::isSpc(vgm) ? ar::readSpc(vgm, how, t, progress) : ar::isSap(vgm, from.name) ? ar::readSap(vgm, from.name, how, t, progress) : ar::isSpectrum(vgm, from.name) ? ar::readSpectrum(vgm, from.name, how, t, progress) : computer ? ar::readAtari(vgm, how, t, progress) : ar::isS98(vgm) ? ar::readS98(vgm, t) : ar::readVgm(vgm, t); !error.empty()) return error;
         s.title = !from.title.empty() ? from.title : core::cleanUtf8(!t.title.empty() ? t.title : !t.game.empty() ? t.game : core::plainName(from.name).first);
         s.author = !from.author.empty() ? from.author : core::cleanUtf8(t.author);
         s.released = t.title.empty() && !t.game.empty() ? core::cleanUtf8(t.date) : core::cleanUtf8(t.game + (t.date.empty() || t.game.empty() ? "" : ", ") + t.date);

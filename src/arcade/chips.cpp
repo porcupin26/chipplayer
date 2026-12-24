@@ -57,14 +57,66 @@ struct Link final : ymfm::ymfm_interface {
         roms[1][at] = value;
     }
 };
+// The YM2608 has six drums inside. Those belong to Yamaha, so these are others: made here from sines and noise, as long as the
+// chip has room for, and packed as it wants them.
+const std::vector<uint8_t>& drums() {
+    static const auto all = [] {
+        struct Place { size_t from, to; double rate; };
+        static constexpr Place places[6] = {{0, 0x1c0, 18489}, {0x1c0, 0x440, 18489}, {0x440, 0x1b80, 18489}, {0x1b80, 0x1d00, 18489}, {0x1d00, 0x1f80, 9244}, {0x1f80, 0x2000, 9244}};
+        static constexpr int steps[] = {16, 17, 19, 21, 23, 25, 28, 31, 34, 37, 41, 45, 50, 55, 60, 66, 73, 80, 88, 97, 107, 118, 130, 143, 157, 173, 190, 209, 230, 253, 279, 307, 337, 371, 408, 449, 494, 544, 598, 658, 724, 796, 876, 963, 1060, 1166, 1282, 1411, 1552};
+        static constexpr int moves[] = {-1, -1, -1, -1, 2, 5, 7, 9};
+        const double turn = 2 * 3.14159265358979;
+        std::vector<uint8_t> rom(0x2000);
+        uint32_t seed = 1;
+        const auto noise = [&] { seed ^= seed << 13; seed ^= seed >> 17; seed ^= seed << 5; return double(seed) / 2147483648. - 1; };
+        for (int k = 0; k < 6; ++k) {
+            const auto& p = places[k];
+            const size_t count = (p.to - p.from) * 2;
+            double phase = 0, other = 0, was = 0, high = 0;
+            int now = 0, step = 0;
+            for (size_t i = 0; i < count; ++i) {
+                const double t = double(i) / p.rate, n = noise(), fast = n - was; // the second without its bass
+                was = n;
+                // Metal: six tones that do not fit together
+                double metal = 0;
+                for (double hz : {2050., 3040., 3700., 4220., 5400., 6530.}) metal += std::sin(turn * hz * t + 3 * std::sin(turn * hz * .37 * t));
+                const auto tone = [&](double end, double bend, double seconds) { phase += (end + bend * std::exp(-t / seconds)) / p.rate; return std::sin(turn * phase); };
+                double v = 0;
+                switch (k) {
+                case 0: v = tone(52, 190, .010) * std::exp(-t / .028) * 1.15 + n * .25 * std::exp(-t / .002); break;
+                case 1: other += 331 / p.rate; v = (tone(178, 90, .008) * .55 + std::sin(turn * other) * .25) * std::exp(-t / .022) + (n * .5 + fast * .35) * std::exp(-t / .024); break;
+                case 2: v = (metal / 6 * .55 + fast * .4) * (std::exp(-t / .19) * .8 + std::exp(-t / .02) * .35); break;
+                case 3: v = (metal / 6 * .5 + fast * .55) * std::exp(-t / .011); break;
+                case 4: v = tone(118, 90, .030) * std::exp(-t / .050) + n * .12 * std::exp(-t / .004); break;
+                default: v = (tone(1650, 0, 1) * .6 + std::sin(turn * 480 * t) * .5 + n * .15) * std::exp(-t / .006); break;
+                }
+                high += .5 * (v - high);
+                if (k == 1) v = .5 * v + .5 * high;
+                v *= std::min(1., double(count - i) / 60) * std::min(1., double(i + 1) / 3); // no crack at either end
+                const int wanted = int(std::clamp(v, -1., 1.) * 1750), by = steps[step];
+                int code = std::clamp(int((std::abs(wanted - now) * 8. / by - 1) / 2 + .5), 0, 7);
+                const auto after = [&] { const int d = (2 * code + 1) * by / 8; return wanted < now ? now - d : now + d; };
+                while (code > 0 && std::abs(after()) > 2040) --code; // the chip would turn over
+                const int next = after();
+                rom[p.from + i / 2] |= uint8_t((code | (wanted < now ? 8 : 0)) << (i & 1 ? 0 : 4));
+                now = next;
+                step = std::clamp(step + moves[code], 0, 48);
+            }
+        }
+        return rom;
+    }();
+    return all;
+}
 struct Own { Link link; };              // stands before the chip, which ties itself to it
 
 template <class Core> class Yamaha final : public Chip, Own, public Core {
 public:
     explicit Yamaha(const Part& p) : Core(link), kind(p.kind) {
         six = kind == Kind::Ym2612 || kind == Kind::Ym2608 || (kind == Kind::Ym2610 && p.how[0]);
+        rhythm = kind == Kind::Ym2608 && p.how[0];
         if constexpr (requires(Core& c) { c.set_fidelity(ymfm::OPN_FIDELITY_MIN); }) this->set_fidelity(ymfm::OPN_FIDELITY_MIN);
         clockHz = p.clock;
+        if (kind == Kind::Ym2608) link.roms[0] = drums();
         restart();
         rate = this->sample_rate(uint32_t(std::lround(p.clock)));
         const double fm = kind == Kind::Ym2151 ? p.clock / 64 : kind == Kind::Ym2203 || opl2() ? p.clock / 72 : kind == Kind::Ymf262 ? p.clock / 288 : p.clock / 144;
@@ -122,7 +174,7 @@ private:
     Kind kind;
     double clockHz = 0;
     int every = 1, since = 0;
-    bool six = false;
+    bool six = false, rhythm = false;   // the YM2608's drums are used
     uint32_t pressed = 0, silent = 0;
     std::array<uint8_t, 512> regs{};
     bool opl2() const { return kind == Kind::Ym3812 || kind == Kind::Ym3526 || kind == Kind::Y8950 || kind == Kind::Ym2413; }
@@ -150,7 +202,7 @@ private:
         const int low = reg & 255;
         if (kind == Kind::Ym2151) return reg >= 0x20 && reg < 0x28;
         if (kind == Kind::Ym2612) return false; // see mute()
-        if (opn()) return ((low & 0xfc) == 0xb4 && !byVolume()) || (reg >= 8 && reg < 11) || (byVolume() && low >= 0x40 && low < 0x50) || (kind == Kind::Ym2610 && (reg == 0x11 || (reg >= 0x108 && reg < 0x10e))) || (kind == Kind::Ym2608 && reg == 0x101);
+        if (opn()) return ((low & 0xfc) == 0xb4 && !byVolume()) || (reg >= 8 && reg < 11) || (byVolume() && low >= 0x40 && low < 0x50) || (kind == Kind::Ym2610 && (reg == 0x11 || (reg >= 0x108 && reg < 0x10e))) || (kind == Kind::Ym2608 && (reg == 0x101 || (reg >= 0x18 && reg < 0x1e)));
         if (kind == Kind::Ym2413) return reg >= 0x30 && reg < 0x39;
         return low >= 0x40 && low < 0x56;
     }
@@ -171,7 +223,8 @@ private:
             if (ssg && reg >= 8 && reg < 11) return off(fm + reg - 8) ? 0 : value;
             if (kind == Kind::Ym2610 && reg >= 0x108 && reg < 0x10e) return off(fm + ssg + reg - 0x108) ? value & 0x3f : value;
             if (kind == Kind::Ym2610 && reg == 0x11) return off(fm + ssg + 6) ? value & 0x3f : value;
-            if (kind == Kind::Ym2608 && reg == 0x101) return off(fm + ssg) ? value & 0x3f : value;
+            if (kind == Kind::Ym2608 && reg >= 0x18 && reg < 0x1e && rhythm) return off(fm + ssg + reg - 0x18) ? value & 0x3f : value;
+            if (kind == Kind::Ym2608 && reg == 0x101) return off(fm + ssg + (rhythm ? 6 : 0)) ? value & 0x3f : value;
             return value;
         }
         if (low >= 0x40 && low < 0x56) {
