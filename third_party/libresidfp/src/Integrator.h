@@ -46,7 +46,7 @@ public:
     /// SidReaper change: see SID::copyState
     void copyState(const Integrator& other) const { vx = other.vx; vc = other.vc; }
 
-    void restart() { vx = 16384; vc = 16384; }
+    void restart() const { vx = 16384; vc = 16384; }
 };
 
 } // namespace reSIDfp

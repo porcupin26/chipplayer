@@ -1,3 +1,11 @@
+3.3.0 2026-12-25
+* Revert to scale channels by 1/sqrt(n) and hard clip to avoid overflows
+* Make STIL lookup work indepentend from case (#291)
+* Add a method to zero out X and Y before the init
+* Fixed crash reloading OPL tunes (#299)
+
+
+
 3.2.0 2026-12-06
 * Add support for SID version 5 (#277, #282)
 * Support new residfp caps and noise level tunables (#274, #278)

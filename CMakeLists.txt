@@ -3,7 +3,7 @@ if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
   set(CMAKE_BUILD_TYPE Release)
 endif()
 set(CMAKE_OSX_DEPLOYMENT_TARGET 11.0 CACHE STRING "Oldest macOS it runs on")
-project(ChipPlayer VERSION 0.15.0 LANGUAGES C CXX ASM)
+project(ChipPlayer VERSION 0.16.0 LANGUAGES C CXX ASM)
 if(MSVC)
   message(FATAL_ERROR "UADE needs GCC or Clang. On Windows build with MinGW-w64, see README.md.")
 endif()
@@ -35,10 +35,10 @@ set(RESIDFP_BRANCH_HINTS 1)
 set(RESIDFP_INLINING 1)
 set(RESIDFP_INLINE inline)
 set(HAVE_BUILTIN_EXPECT 1)
-set(PACKAGE_VERSION 1.3.0)
+set(PACKAGE_VERSION 1.3.1)
 set(LIB_MAJOR 1)
 set(LIB_MINOR 3)
-set(LIB_LEVEL 0)
+set(LIB_LEVEL 1)
 set(residfp third_party/libresidfp/src)
 configure_file(${residfp}/siddefs-fp.h.in "${generated}/residfp/siddefs-fp.h" @ONLY)
 configure_file(${residfp}/residfp/sidversion.h.in "${generated}/residfp/residfp/sidversion.h" @ONLY)
@@ -51,7 +51,7 @@ target_compile_options(residfp PRIVATE -w -ffast-math -fno-unsafe-math-optimizat
 
 # --- libsidplayfp: the C64 that runs SID tunes ----------------------------------
 set(LIB_MAJOR 3)
-set(LIB_MINOR 2)
+set(LIB_MINOR 3)
 set(LIB_LEVEL 0)
 set(sidplay third_party/libsidplayfp/src)
 configure_file(${sidplay}/sidplayfp/sidversion.h.in "${generated}/sidplayfp/sidplayfp/sidversion.h" @ONLY)
@@ -60,7 +60,7 @@ add_library(sidplayfp STATIC ${sidplay_sources} ${sidplay}/libs/emu8950/emu8950.
 target_include_directories(sidplayfp PUBLIC ${sidplay} "${generated}/sidplayfp" PRIVATE ${sidplay}/sidtune)
 target_compile_definitions(sidplayfp
   PUBLIC HAVE_CXX17 SID_EXTERN=
-  PRIVATE PACKAGE_NAME="libsidplayfp" PACKAGE_VERSION="3.2.0" PACKAGE_URL="https://github.com/libsidplayfp/libsidplayfp"
+  PRIVATE PACKAGE_NAME="libsidplayfp" PACKAGE_VERSION="3.3.0" PACKAGE_URL="https://github.com/libsidplayfp/libsidplayfp"
           HAVE_STRCASECMP HAVE_STRNCASECMP)
 target_compile_options(sidplayfp PRIVATE -w)
 

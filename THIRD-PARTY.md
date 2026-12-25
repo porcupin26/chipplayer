@@ -3,8 +3,8 @@
 | Part | Version | Licence | Used for |
 | --- | --- | --- | --- |
 | [SDL](https://github.com/libsdl-org/SDL) | 3.4.22, submodule | zlib | Windows, input, sound |
-| [libresidfp](https://github.com/libsidplayfp/libresidfp) | 1.3.0, modified | GPL-2.0-or-later | The SID chip |
-| [libsidplayfp](https://github.com/libsidplayfp/libsidplayfp) | 3.2.0, unmodified subset | GPL-2.0-or-later | The C64 that runs SID tunes |
+| [libresidfp](https://github.com/libsidplayfp/libresidfp) | 1.3.1, modified | GPL-2.0-or-later | The SID chip |
+| [libsidplayfp](https://github.com/libsidplayfp/libsidplayfp) | 3.3.0, unmodified subset | GPL-2.0-or-later | The C64 that runs SID tunes |
 | [UADE](https://gitlab.com/uade-music-player/uade) | git 5528658, modified subset | GPL-2.0-or-later; its sound core LGPL-2.1-or-later | The Amiga that runs the original replayers |
 | Replayers in `third_party/uade/players` | as in UADE | various, see below | Playing the Amiga's own formats |
 | [OpenMPT](https://github.com/OpenMPT/openmpt) | git dd31490, modified subset | BSD-3-Clause | Tracker modules |
