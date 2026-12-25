@@ -1,4 +1,4 @@
-// Experimental: runs a game in an emulator that speaks libretro. There can be one at a time, as libretro has no notion of more.
+// Runs a game in an emulator that speaks libretro. There can be one at a time, as libretro has no notion of more.
 #pragma once
 #include <array>
 #include <atomic>

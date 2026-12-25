@@ -1,4 +1,4 @@
-// Experimental: one emulator as a file of its own for web pages, see packaging/web/game.js. The page asks for a picture at a time.
+// One emulator as a file of its own for web pages, see packaging/web/game.js. The page asks for a picture at a time.
 #include "game/machine.h"
 #include <emscripten.h>
 #include <vector>

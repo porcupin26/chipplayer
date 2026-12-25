@@ -1,4 +1,4 @@
-// Experimental: plays a game over the player's voices. An emulator is a file of its own, which is fetched when somebody wants to play.
+// Plays a game over the player's voices. An emulator is a file of its own, which is fetched when somebody wants to play.
 'use strict';
 const ChipGames = (() => {
   // What can be held, and what holds it: keys by their place on the keyboard (KeyboardEvent.code), and parts of a gamepad or joystick,

@@ -1,5 +1,6 @@
-// Experimental: the games in a folder of the user's, and which of them a tune comes from.
+// The games in a folder of the user's, and which of them a tune comes from.
 #pragma once
+#include <atomic>
 #include <filesystem>
 #include <map>
 #include <string>
@@ -18,8 +19,8 @@ struct Found {
 
 class Shelf {
 public:
-    // `cores` holds emulators for libretro. Nothing is looked for anywhere else.
-    void open(const std::filesystem::path& games, const std::filesystem::path& cores);
+    // `cores` are folders with emulators for libretro, the first ones before the others. Nothing is looked for anywhere else.
+    void open(const std::filesystem::path& games, const std::vector<std::filesystem::path>& cores, const std::atomic<bool>* stop = nullptr);
     // `type` is the ending of the tune's file. A tune that names no game gives none.
     Found find(const std::string& title, const std::string& fileName, const std::string& type) const;
     size_t size() const { return count; }
@@ -29,7 +30,7 @@ public:
 private:
     struct Game { std::filesystem::path file; std::string name; int rank; };
     std::map<System, std::map<std::string, Game>> games;
-    std::filesystem::path cores;
+    std::vector<std::filesystem::path> cores;
     size_t count = 0;
 };
 }

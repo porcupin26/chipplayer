@@ -84,7 +84,7 @@ EMSCRIPTEN_KEEPALIVE int app_key(int key) {
     return 1;
 }
 EMSCRIPTEN_KEEPALIVE void app_play(int on) { if (tunes->playing() != bool(on)) page.app->remote(ui::Key::Space); }
-// Experimental, see game.js: a button beside those of the player, and the room for a game in pixels of the canvas.
+// See game.js: a button beside those of the player, and the room for a game in pixels of the canvas.
 EMSCRIPTEN_KEEPALIVE void app_offer(const char* label) { if (*label) page.app->offer(label, page_accept); else page.app->offer(""); }
 EMSCRIPTEN_KEEPALIVE double app_stage(int what) { const auto r = page.app->stage(); return (what == 0 ? r.x : what == 1 ? r.y : what == 2 ? r.w : r.h) * page.app->scale(); }
 EMSCRIPTEN_KEEPALIVE void app_seek(double by) { tunes->seek(tunes->position() + by); }

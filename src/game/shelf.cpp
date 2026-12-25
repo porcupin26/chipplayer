@@ -31,13 +31,13 @@ std::string Shelf::plain(const std::string& name) {
     return out;
 }
 
-void Shelf::open(const std::filesystem::path& where, const std::filesystem::path& emulators) {
+void Shelf::open(const std::filesystem::path& where, const std::vector<std::filesystem::path>& emulators, const std::atomic<bool>* stop) {
     games.clear();
     count = 0;
     cores = emulators;
     std::error_code e;
     using Walk = std::filesystem::recursive_directory_iterator;
-    for (Walk i(where, std::filesystem::directory_options::skip_permission_denied, e), end; !e && i != end; i.increment(e)) {
+    for (Walk i(where, std::filesystem::directory_options::skip_permission_denied, e), end; !e && i != end && !(stop && *stop); i.increment(e)) {
         if (!i->is_regular_file(e)) continue;
         const auto type = ending(i->path());
         for (const auto& k : kinds) {
@@ -58,7 +58,11 @@ Found Shelf::find(const std::string& title, const std::string& fileName, const s
         const auto shelf = games.find(k.system);
         if (shelf == games.end()) return {};
         std::filesystem::path core;
-        for (const char* end : {".so", ".dll", ".dylib"}) { auto p = cores / (std::string(k.core) + "_libretro" + end); std::error_code e; if (std::filesystem::exists(p, e)) core = p; }
+        for (const auto& folder : cores) for (const char* end : {".so", ".dll", ".dylib"}) {
+            const auto p = folder / (std::string(k.core) + "_libretro" + end);
+            std::error_code e;
+            if (core.empty() && std::filesystem::exists(p, e)) core = p;
+        }
         if (core.empty()) return {};
         for (const auto& given : {title, core::toUtf8(core::pathFromUtf8(fileName).stem())}) {
             const auto name = plain(given);

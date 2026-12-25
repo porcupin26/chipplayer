@@ -1,13 +1,28 @@
-// Experimental: the game a tune comes from, in the place of the voices and the notes. Built with CHIPPLAYER_GAMES only.
+// The game a tune comes from, in the place of the voices and the notes. Built with CHIPPLAYER_GAMES only.
 #include "ui/app.h"
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 
 namespace ui {
 
-void App::setGames(const std::filesystem::path& games, const std::filesystem::path& cores, const std::filesystem::path& firmware) {
-    shelf.open(games, cores);
+void App::setGames(const std::filesystem::path& games, const std::vector<std::filesystem::path>& cores, const std::filesystem::path& firmware) {
     gameSystem = firmware;
+    stopLooking();
+    lookingOver = false;
+    looking = std::async(std::launch::async, [this, games, cores] { game::Shelf s; s.open(games, cores, &lookingOver); return s; }); // a big folder takes a while
+}
+
+void App::stopLooking() {
+    if (!looking.valid()) return;
+    lookingOver = true;
+    looking.get();
+}
+
+void App::gamesFound() {
+    if (!looking.valid() || looking.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return;
+    shelf = looking.get();
+    if (!gaming()) matchGame();
     touchUp();
 }
 

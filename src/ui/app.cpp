@@ -44,6 +44,7 @@ App::App(Platform& p, player::Player& pl, const fs::path& file, const fs::path& 
 }
 App::~App() {
 #ifdef CHIPPLAYER_GAMES
+    stopLooking();
     closeGame(false);
 #endif
     save();
@@ -178,6 +179,9 @@ void App::layout() {
 bool App::tick(double now) {
     const double passed = std::clamp(now - time, 0., .1);
     time = now;
+#ifdef CHIPPLAYER_GAMES
+    gamesFound();
+#endif
     net::Server::Event e;
     while (server.poll(e)) {
         switch (e.type) {

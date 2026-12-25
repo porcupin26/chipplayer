@@ -107,6 +107,27 @@ unsigned gameCode(SDL_Keycode k) {              // libretro and SDL agree about 
     }
 }
 #endif
+#ifdef CHIPPLAYER_GAMES
+// Where emulators may be: where the user says, beside the player's settings, and where RetroArch keeps its own.
+std::vector<std::filesystem::path> emulators(const std::filesystem::path& given, const std::filesystem::path& home) {
+    std::vector<std::filesystem::path> all;
+    if (!given.empty()) all.push_back(given);
+    all.push_back(home / "emulators");
+    const auto beside = [&](const char* variable, std::initializer_list<const char*> folders) {
+        if (const char* at = SDL_getenv(variable); at && *at) for (const char* f : folders) all.push_back(core::pathFromUtf8(at) / f);
+    };
+#if defined(_WIN32)
+    beside("APPDATA", {"RetroArch/cores"});
+    for (const char* f : {"C:/RetroArch-Win64/cores", "C:/RetroArch/cores"}) all.emplace_back(f);
+#elif defined(__APPLE__)
+    beside("HOME", {"Library/Application Support/RetroArch/cores"});
+#else
+    beside("HOME", {".config/retroarch/cores", ".var/app/org.libretro.RetroArch/config/retroarch/cores"});
+    for (const char* f : {"/usr/lib/libretro", "/usr/lib64/libretro", "/usr/lib/x86_64-linux-gnu/libretro", "/usr/lib/aarch64-linux-gnu/libretro"}) all.emplace_back(f);
+#endif
+    return all;
+}
+#endif
 void SDLCALL sound(void* user, SDL_AudioStream* stream, int more, int) {
     auto& player = *static_cast<player::Player*>(user);
     float buffer[2 * 1024];
@@ -183,11 +204,16 @@ int main(int argc, char** argv) {
         ui::App app(platform, player, home / "settings.json", platform.library, touch);
         if (!soundError.empty()) app.say(soundError);
 #ifdef CHIPPLAYER_GAMES
-        if (const char* games = SDL_getenv("CHIPPLAYER_GAMES"), *cores = SDL_getenv("CHIPPLAYER_CORES"); games && cores) {
-            const auto system = home / "firmware";
+        {
+            const auto given = [](const char* name) { const char* s = SDL_getenv(name); return core::pathFromUtf8(s ? s : ""); };
+            auto games = given("CHIPPLAYER_GAMES");
+            if (games.empty()) games = home / "games";
             std::error_code e;
-            std::filesystem::create_directories(system, e);
-            app.setGames(core::pathFromUtf8(games), core::pathFromUtf8(cores), system);
+            if (std::filesystem::is_directory(games, e)) {
+                const auto system = home / "firmware";
+                std::filesystem::create_directories(system, e);
+                app.setGames(games, emulators(given("CHIPPLAYER_CORES"), home), system);
+            }
         }
         machine = &app.machine;
 #endif

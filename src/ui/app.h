@@ -9,6 +9,8 @@
 #ifdef CHIPPLAYER_GAMES
 #include "game/machine.h"
 #include "game/shelf.h"
+#include <atomic>
+#include <future>
 #endif
 #include <functional>
 #include <string>
@@ -113,8 +115,8 @@ public:
     Rect stage() const;                 // where the voices and the notes are, for whatever is to be shown instead
     double scale() const { return unit; }
 #ifdef CHIPPLAYER_GAMES
-    // Experimental, see games.cpp. The folders are the user's own; without them there are no games.
-    void setGames(const std::filesystem::path& games, const std::filesystem::path& cores, const std::filesystem::path& firmware);
+    // See games.cpp. The folders are the user's own; without them there are no games.
+    void setGames(const std::filesystem::path& games, const std::vector<std::filesystem::path>& cores, const std::filesystem::path& firmware);
     bool gameFound() const { return bool(match); }
     void startGame();
     void closeGame(bool resume);
@@ -207,6 +209,10 @@ private:
     game::Machine::Picture gamePicture;
     std::filesystem::path gameSystem;
     bool gameLarge = false, resumeTune = false;
+    std::future<game::Shelf> looking;           // through the folder
+    std::atomic<bool> lookingOver{false};
+    void stopLooking();
+    void gamesFound();
     void matchGame();
     Rect gameArea() const { return gameLarge ? Rect{0, 0, W, H} : stage(); }
     void drawGameFrame(Canvas&);

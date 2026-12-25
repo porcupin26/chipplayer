@@ -1,4 +1,4 @@
-// Experimental: try-overlay <games> <cores> <system folder> <title of a SID tune> <seconds> <width> <height> <scale> <touch> <folder for pictures>
+// try-overlay <games> <cores> <system folder> <title of a SID tune> <seconds> <width> <height> <scale> <touch> <folder for pictures>
 // Plays a small tune of that title, starts the game it finds, and draws the player before, meanwhile and afterwards.
 #include "check.h"
 #include "tunes.h"
@@ -36,7 +36,7 @@ int main(int argc, char** argv) {
     {
         ui::App app(desk, player, out / "settings.json", {}, std::atoi(argv[9]));
         const double t = now();
-        app.setGames(argv[1], argv[2], argv[3]);
+        app.setGames(argv[1], {argv[2]}, argv[3]);
         std::printf("looking through the games: %.2f s\n", now() - t);
         app.resize(std::atoi(argv[6]), std::atoi(argv[7]), std::atof(argv[8]));
         app.open({out / "tune.sid"});

@@ -10,7 +10,10 @@ endif()
 
 option(CHIPPLAYER_APP "Build the player itself, not only its engine and tests" ON)
 option(CHIPPLAYER_LIGHT_SID "A SID that takes a third of the time and is slightly less exact" OFF)
-option(CHIPPLAYER_GAMES "Experimental: play the game a tune comes from, see docs/games.md" OFF)
+option(CHIPPLAYER_GAMES "Play the game a tune comes from, see docs/games.md" ON)
+if(ANDROID OR EMSCRIPTEN)                        # not made for these yet; a web page has its own way, packaging/web/game.js
+  set(CHIPPLAYER_GAMES OFF)
+endif()
 option(CHIPPLAYER_TESTS "Build the test programs" ON)
 option(CHIPPLAYER_BUNDLE_TUNES "Put the tunes from tunes/ into the player" ON)
 set(CMAKE_CXX_STANDARD 17)

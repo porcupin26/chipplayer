@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Experimental: games.sh <name> <libretro library built with emcc> <out folder> - an emulator for game.js. In the container of packaging/tizen/Dockerfile.
+# games.sh <name> <libretro library built with emcc> <out folder> - an emulator for game.js. In the container of packaging/tizen/Dockerfile.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 em++ -std=c++17 -O3 -Wall -Wextra -Isrc src/game/machine.cpp src/game/web.cpp -Wl,--whole-archive "$2" -Wl,--no-whole-archive -o "$3/game-$1.js" \

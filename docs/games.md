@@ -1,26 +1,46 @@
-# Playing the game a tune comes from (experimental, off)
+# Playing the game a tune comes from
 
-With this feature the player shows PLAY GAME in the bar at the bottom when it knows a game of the tune's name. The tune stops, the game
-runs in the place of the voices and the notes, or in the whole window, and closing it brings the tune back.
+The player shows PLAY GAME in the bar at the bottom when you have a game of the tune's name. The tune stops, the game runs in the place
+of the voices and the notes, or in the whole window, and closing it brings the tune back.
 
-It is off. No release has it, and neither has chipplayer.dsys.org. The player ships neither games nor emulators.
+It is in the apps for Linux, Windows and macOS. Not yet in those for Android and Samsung's TVs, and switched off on chipplayer.dsys.org.
+The player brings neither games nor emulators.
 
-## Turning it on
+## What you need
 
-Desktop:
+A folder `games` with your games, and emulators, both in the player's own folder:
 
-    cmake -B build-games -DCHIPPLAYER_GAMES=ON && cmake --build build-games
-    CHIPPLAYER_GAMES=<folder with your games> CHIPPLAYER_CORES=<folder with *_libretro.so> build-games/chipplayer
+| System | The player's own folder |
+| --- | --- |
+| Linux | `~/.local/share/chipplayer` |
+| Windows | `%APPDATA%\chipplayer` |
+| macOS | `~/Library/Application Support/chipplayer` |
 
-Without both variables there are no games.
+The emulators are RetroArch's cores. If you have RetroArch, download them there and the player finds them. Otherwise put them into a
+folder `emulators` beside `games`. It looks for these:
 
-Browser:
+| Tunes | Core | Games |
+| --- | --- | --- |
+| C64 | `vice_x64_libretro` | `.prg .d64 .t64 .crt .tap .g64` |
+| Amiga | `puae_libretro` | `.adf .ipf .hdf` |
+| NES | `nestopia_libretro` | `.nes` |
+| Game Boy | `gambatte_libretro` | `.gb .gbc` |
+| Super Nintendo | `bsnes_mercury_balanced_libretro` | `.sfc .smc` |
+| Mega Drive | `blastem_libretro` | `.md .gen .smd` |
+| ZX Spectrum | `fuse_libretro` | `.tzx .z80 .sna` |
+| Atari 8-bit | `atari800_libretro` | `.atr .xex` |
+| PC Engine | `mednafen_pce_fast_libretro` | `.pce` |
 
-    CHIPPLAYER_GAMES=ON packaging/web/build.sh        # in the container, as always
+`CHIPPLAYER_GAMES` and `CHIPPLAYER_CORES` in the environment name other folders. Firmware that an emulator wants goes into `firmware`
+beside `games`. The game's file has to have the tune's name; what stands in brackets does not matter.
 
-That makes `dist/web-games`. A normal build makes `dist/web`, which never has games in it, and that is the one to publish. The page then
-wants `games.json`, a list such as `[{"title": "...", "system": "c64", "file": "..."}]` with `c64`, `nes` or `gb`, and an emulator for
-each system: `game-c64.js` and `game-c64.wasm`, and so on. `packaging/web/games.sh` links them. Build libretro-fceumm,
+## Building
+
+`-DCHIPPLAYER_GAMES=OFF` leaves it out of a desktop build.
+
+`packaging/web/build.sh` makes two pages: `dist/web` without games, which is the one for chipplayer.dsys.org, and `dist/web-games`. The
+latter wants `games.json`, a list such as `[{"title": "...", "system": "c64", "file": "..."}]` with `c64`, `nes` or `gb`, and an
+emulator for each system: `game-c64.js` and `game-c64.wasm`, and so on. `packaging/web/games.sh` links them. Build libretro-fceumm,
 gambatte-libretro and vice-libretro with `emmake make platform=emscripten STATIC_LINKING=0` first (VICE also `EMUTYPE=x64`), and put all
 objects of each into one library.
 
@@ -59,7 +79,7 @@ the C64 it is RUN/STOP, so there it is CLOSE.
 | Super Nintendo | bsnes-mercury | GPL-3 | 12 | | |
 | Amiga | PUAE | GPL-2 | 11 | | |
 
-## Before anybody could ship it
+## Before a page could offer it, or the player bring its own
 
 - Games: only those whose licence allows it, or the visitor's own file, which stays in the browser.
 - Snes9x, Genesis Plus GX, PicoDrive, FBNeo and MAME 2003 are "non-commercial", which does not go with the GPL. That leaves arcades without an emulator.
@@ -68,5 +88,5 @@ the C64 it is RUN/STOP, so there it is CLOSE.
 
 ## Missing
 
-Changing disks; choosing another version of a game; saving. On the desktop also: a setting for the folder, KEYS, FAST, gamepads, games in
+Changing disks; choosing another version of a game; saving. On the desktop also: a setting for the folder, a choice of keys, FAST, gamepads, games in
 ZIPs, and separate joysticks (both ports get the same). Not tried: Firefox, Safari, a real phone, a real gamepad.

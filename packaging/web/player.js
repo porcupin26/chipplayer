@@ -175,7 +175,7 @@
   addEventListener('dragover', (e) => e.preventDefault());
   addEventListener('drop', (e) => { e.preventDefault(); if (e.dataTransfer.files.length) { wake(); add([...e.dataTransfer.files]); } });
 
-  // Experimental: only a page that brings game.js has games.
+  // Only a page that brings game.js has games.
   if (typeof ChipGames !== 'undefined') window.chipGames = await ChipGames.offer({ audio, title: () => page.title, file: () => page.file, playing: () => page.on, play: (on) => player._app_play(on ? 1 : 0),
     offer: (label, action) => { page.accept = action; player.ccall('app_offer', null, ['string'], [label]); }, stage: () => [0, 1, 2, 3].map((i) => player._app_stage(i) / ratio) });
 })();

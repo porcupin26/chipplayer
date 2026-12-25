@@ -1,4 +1,4 @@
-// Experimental: try-game <core> <game> <system folder> <seconds> <out.ppm> [press start at second n] - runs it as fast as it goes and says how fast that was.
+// try-game <core> <game> <system folder> <seconds> <out.ppm> [press start at second n] - runs it as fast as it goes and says how fast that was.
 #include "game/machine.h"
 #include <algorithm>
 #include <chrono>
