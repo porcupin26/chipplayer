@@ -67,6 +67,9 @@ void Engine::attach(ui::Platform* w) {
 }
 void Engine::lend(ui::Platform* screen) {
     std::lock_guard<std::recursive_mutex> guard(lock);
+#ifdef CHIPPLAYER_GAMES
+    if (screen) app.closeGame(false);            // a car has nothing to play it with
+#endif
     if (away != (screen != nullptr)) app.stopTyping(); // whoever was typing no longer is
     away = screen != nullptr;
     platform.to = away ? screen : window;

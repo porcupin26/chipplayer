@@ -3,6 +3,10 @@
 #include "check.h"
 #include "tunes.h"
 #include "ui/app.h"
+#ifdef CHIPPLAYER_GAMES
+#include "../third_party/openmpt/include/miniz/miniz.h"
+#include "core/files.h"
+#endif
 #include <algorithm>
 #include <chrono>
 #include <cstdlib>
@@ -42,6 +46,54 @@ template <class F> bool wait(ui::App& app, F&& until, double seconds = 30) {
 }
 }
 
+#ifdef CHIPPLAYER_GAMES
+namespace {
+void controls() {
+    game::Machine m;
+    game::Controls c;
+    using game::Controls;
+    CHECK(c.find(true, "k306") == game::B && c.find(true, "k27") == Controls::Key + 27 && c.find(false, "k27") == -1);
+    c.hold(m, true, "k273", true); c.hold(m, true, "b11", true);
+    CHECK(c.held(game::Up));
+    c.hold(m, true, "k273", false);
+    CHECK(c.held(game::Up));                    // the gamepad still does
+    c.hold(m, true, "b11", false);
+    CHECK(!c.held(game::Up));
+    c.choose(true, game::B, "k32");             // it was the space bar
+    CHECK(c.find(true, "k32") == game::B && c.find(true, "k306") == -1 && c.find(true, "b0") == game::B);
+    CHECK(c.names(true, game::B, true) == "Space" && c.names(true, Controls::Key + 32, true).empty());
+    c.choose(false, game::Start, "2.b3");
+    core::Json j;
+    CHECK(core::Json::parse(c.save().dump(), j));
+    game::Controls again;
+    again.load(j);
+    CHECK(again.find(true, "k32") == game::B && again.find(false, "2.b3") == game::Start && again.find(true, "k306") == -1);
+    CHECK(core::Json::parse(R"({"computers":[{"by":"k1","holds":77},{"by":7,"holds":0},{"by":"k65","holds":4}],"consoles":3})", j));
+    again.load(j);                              // from somebody else
+    CHECK(again.find(true, "k1") == -1 && again.find(true, "k65") == game::Up && again.find(false, "2.b3") == game::Start);
+    again.usual(true);
+    CHECK(again.find(true, "k306") == game::B);
+}
+void gameFiles() {
+    using game::Shelf;
+    CHECK(Shelf::isGame("Some Game.D64") && Shelf::isGame("a.nes") && !Shelf::isGame("a.sid") && !Shelf::isGame("nes"));
+    CHECK(Shelf::isEmulator("vice_x64_libretro_android.so") && Shelf::isEmulator("gambatte_libretro.dll") && !Shelf::isEmulator("other_libretro.so") && !Shelf::isEmulator("vice_x64_libretro.txt"));
+    CHECK(Shelf::plain("Last Game, The (Europe) [a]") == Shelf::plain("The Last_Game"));
+    mz_zip_archive z{};
+    void* packed = nullptr;
+    size_t size = 0;
+    CHECK(mz_zip_writer_init_heap(&z, 0, 0) && mz_zip_writer_add_mem(&z, "read me.txt", "no", 2, 1) && mz_zip_writer_add_mem(&z, "../../up/a.prg", "game", 4, 1) && mz_zip_writer_finalize_heap_archive(&z, &packed, &size));
+    std::vector<uint8_t> zip(static_cast<uint8_t*>(packed), static_cast<uint8_t*>(packed) + size), out;
+    mz_zip_writer_end(&z);
+    mz_free(packed);
+    std::string name;
+    CHECK(Shelf::unzip(zip, name, out) && name == "a.prg" && std::string(out.begin(), out.end()) == "game");
+    zip.resize(size / 2);
+    CHECK(!Shelf::unzip(zip, name, out));
+}
+}
+#endif
+
 int main(int argc, char** argv) {
     namespace fs = std::filesystem;
     const auto folder = fs::temp_directory_path() / ("chipplayer-test-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
@@ -52,6 +104,9 @@ int main(int argc, char** argv) {
     player::Player player;
     player.prepare(48000);
     std::vector<float> out(960);
+#ifdef CHIPPLAYER_GAMES
+    if (argc == 1) { controls(); gameFiles(); }
+#endif
     if (argc == 9) {
         {
             ui::App app(desk, player, folder / "settings.json", {}, std::atoi(argv[6]));

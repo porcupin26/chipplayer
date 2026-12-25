@@ -3,12 +3,15 @@
 The player shows PLAY GAME in the bar at the bottom when you have a game of the tune's name. The tune stops, the game runs in the place
 of the voices and the notes, or in the whole window, and closing it brings the tune back.
 
-It is in the apps for Linux, Windows and macOS. Not yet in those for Android and Samsung's TVs, and switched off on chipplayer.dsys.org.
+It is in the apps for Linux, Windows, macOS and Android. It is off on Samsung's TVs and on chipplayer.dsys.org.
 The player brings neither games nor emulators.
 
 ## What you need
 
-A folder `games` with your games, and emulators, both in the player's own folder:
+**On Android** add both with ADD FILES: the games, and the emulators from the table below. They may be in ZIP files. Emulators for
+Android are on RetroArch's [build server](https://buildbot.libretro.com/nightly/android/latest/arm64-v8a/), as `..._libretro_android.so.zip`.
+
+**On a computer** you need a folder `games` with your games, and emulators, both in the player's own folder:
 
 | System | The player's own folder |
 | --- | --- |
@@ -16,7 +19,7 @@ A folder `games` with your games, and emulators, both in the player's own folder
 | Windows | `%APPDATA%\chipplayer` |
 | macOS | `~/Library/Application Support/chipplayer` |
 
-The emulators are RetroArch's cores. If you have RetroArch, download them there and the player finds them. Otherwise put them into a
+The emulators are RetroArch's cores. If you have RetroArch on your computer, download them there and the player finds them. Otherwise put them into a
 folder `emulators` beside `games`. It looks for these:
 
 | Tunes | Core | Games |
@@ -47,15 +50,18 @@ objects of each into one library.
 ## How
 
 - `src/game/machine` runs an emulator that speaks libretro. On the desktop the game has its own thread, paced by the sound the card takes.
+- `src/game/controls` knows which keys, gamepad buttons and fingers hold what.
 - `src/game/shelf` goes through the folder and finds a game by the tune's title or file name, on the machine the tune is for.
-- `src/ui/games.cpp` has the desktop's frame, picture and keys. The button is drawn by the player, see `App::offer`; `App::stage` is the room for the game.
+- `src/ui/games.cpp` has the apps' frame, picture, KEYS and the controls on a phone's screen. The button is drawn by the player, see `App::offer`; `App::stage` is the room for the game.
 - `packaging/web/game.js`, `game-sound.js` and `game.css` do the same in a page. The emulator is only fetched when somebody wants to play.
   It works under the headers the tune server sends (isolation and Content-Security-Policy).
 - `tools/try-game` measures an emulator; `tools/try-overlay` drives the whole thing without a window and takes pictures.
 
-## Keys in the browser
+## Keys
 
-KEYS sets them, and the buttons of a gamepad or joystick: one set for the C64, one for the consoles. The browser keeps them.
+KEYS shows and sets them, and the buttons of a gamepad or joystick: one set for computers, one for the consoles.
+The first gamepad is joystick 2 or player 1, the second one the other. On a phone's screen there are a stick, buttons and the C64's most
+wanted keys; ABC opens the phone's keyboard.
 
 | C64 | Key |
 | --- | --- |
@@ -88,5 +94,5 @@ the C64 it is RUN/STOP, so there it is CLOSE.
 
 ## Missing
 
-Changing disks; choosing another version of a game; saving. On the desktop also: a setting for the folder, a choice of keys, FAST, gamepads, games in
-ZIPs, and separate joysticks (both ports get the same). Not tried: Firefox, Safari, a real phone, a real gamepad.
+Changing disks; choosing another version of a game; saving. On a computer also: a setting for the folder, and games in ZIPs. Not tried: Firefox, Safari, a real
+phone, a real gamepad.

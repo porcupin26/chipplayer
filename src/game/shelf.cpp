@@ -1,7 +1,9 @@
 #include "game/shelf.h"
 #include "core/files.h"
+#include "../../third_party/openmpt/include/miniz/miniz.h"
 #include <algorithm>
 #include <cctype>
+#include <cstdint>
 
 namespace game {
 namespace {
@@ -19,6 +21,32 @@ const Kind kinds[] = {
 };
 bool among(const char* list, const std::string& what) { return !what.empty() && std::string(list).find(" " + what + " ") != std::string::npos; }
 std::string ending(const std::filesystem::path& p) { auto e = core::lower(core::toUtf8(p.extension())); return e.empty() ? e : e.substr(1); }
+}
+
+bool Shelf::isGame(const std::string& name) {
+    const auto type = ending(core::pathFromUtf8(name));
+    for (const auto& k : kinds) if (among(k.endings, type)) return true;
+    return false;
+}
+bool Shelf::isEmulator(const std::string& name) {
+    for (const auto& k : kinds) if (name.rfind(std::string(k.core) + "_libretro", 0) == 0 && among(" so dll dylib ", ending(core::pathFromUtf8(name)))) return true;
+    return false;
+}
+bool Shelf::unzip(const std::vector<uint8_t>& zip, std::string& name, std::vector<uint8_t>& data) {
+    mz_zip_archive z{};
+    if (!mz_zip_reader_init_mem(&z, zip.data(), zip.size(), 0)) return false;
+    bool found = false;
+    for (mz_uint i = 0; i < mz_zip_reader_get_num_files(&z) && !found; ++i) {
+        mz_zip_archive_file_stat about;
+        if (!mz_zip_reader_file_stat(&z, i, &about) || about.m_is_directory || !about.m_uncomp_size || about.m_uncomp_size > (32u << 20)) continue;
+        std::string inside = about.m_filename;
+        if (const auto at = inside.find_last_of("/\\"); at != std::string::npos) inside.erase(0, at + 1);
+        if (!isGame(inside) && !isEmulator(inside)) continue;
+        data.resize(size_t(about.m_uncomp_size));
+        if (mz_zip_reader_extract_to_mem(&z, i, data.data(), data.size(), 0)) { name = inside; found = true; }
+    }
+    mz_zip_reader_end(&z);
+    return found;
 }
 
 std::string Shelf::plain(const std::string& name) {
@@ -58,7 +86,7 @@ Found Shelf::find(const std::string& title, const std::string& fileName, const s
         const auto shelf = games.find(k.system);
         if (shelf == games.end()) return {};
         std::filesystem::path core;
-        for (const auto& folder : cores) for (const char* end : {".so", ".dll", ".dylib"}) {
+        for (const auto& folder : cores) for (const char* end : {".so", "_android.so", ".dll", ".dylib"}) {
             const auto p = folder / (std::string(k.core) + "_libretro" + end);
             std::error_code e;
             if (core.empty() && std::filesystem::exists(p, e)) core = p;

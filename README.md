@@ -25,7 +25,7 @@ A player for the music of the Commodore 64, the Amiga, arcade machines and conso
 - **Sharp X68000:** `.mdx` files, with the samples in their `.pdx` files, which have to lie beside them. The eight voices of the YM2151 play as MXDRV has them play, with one voice for samples, or eight.
 - **Trackers on the PC:** XM, S3M, IT, MPTM, MED and others.
 
-**Play the game, too:** on Linux, Windows and macOS the player can start the game a tune comes from, if you have the game and an emulator for it. See [docs/games.md](docs/games.md).
+**Play the game, too:** the player can start the game a tune comes from, if you have the game and an emulator for it. That works on Linux, Windows, macOS and Android. See [docs/games.md](docs/games.md).
 
 It shares its engines and its look with the instruments [SidReaper](https://github.com/porcupin26/SidReaper) and [PaulaReaper](https://github.com/porcupin26/PaulaReaper).
 

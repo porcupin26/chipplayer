@@ -7,6 +7,7 @@
 #include "player/player.h"
 #include "ui/canvas.h"
 #ifdef CHIPPLAYER_GAMES
+#include "game/controls.h"
 #include "game/machine.h"
 #include "game/shelf.h"
 #include <atomic>
@@ -35,6 +36,8 @@ public:
     virtual bool hasAbout() const { return false; }      // a page that says whose the music is
     virtual void about() {}
     virtual void reportAbuse() {}                       // shown beside the logo where there is an about page
+    virtual bool hasDiscussions() const { return false; } // whether discussions() can show the project's board
+    virtual void discussions() {}
     virtual void openFiles() = 0;                       // asks for files and gives them to App::open
     enum class Text { Words, Exact, Secret };           // Exact is for addresses, which no keyboard should improve
     virtual void typing(bool on, Rect field, Text) = 0; // shows or hides the keyboard on a screen; pixels
@@ -122,6 +125,14 @@ public:
     void closeGame(bool resume);
     bool gaming() const { return machine.running(); }
     bool gameKey(unsigned code, bool down, uint32_t character); // libretro's codes; false when no game runs
+    void gameStick(const std::string& what, bool down); // a gamepad's part, as Controls names them
+    enum class Finger { Down, Up, Moved };
+    bool gameTouch(int64_t finger, double x, double y, Finger); // true when it was for the game's controls
+    void gameText(const std::string&);
+    void keyboardGone() { typeInGame(false); }          // the system has put it away
+    void gameAway(bool);                // nobody looks, so the game waits
+    bool keepGame(const std::string& name, const std::vector<uint8_t>& file); // a game, an emulator, or a ZIP file with one. False: none of these.
+    game::Controls controls;
     game::Machine machine;
 #endif
     std::string serverToken() const { return server.address().empty() ? "" : secret; }
@@ -209,12 +220,35 @@ private:
     game::Machine::Picture gamePicture;
     std::filesystem::path gameSystem;
     bool gameLarge = false, resumeTune = false;
+    std::filesystem::path gameFolder;
+    std::vector<std::filesystem::path> gameCores;
+    bool settingUp = false, askedKey = false, pausedBefore = false, wentAway = false, awayPaused = false, typingGame = false, typeDown = false;
+    int setupPage = 0, asked = -1;              // the control that waits for a key or a button
+    std::string toType;
+    double typeNext = 0;
+    struct Touch { std::vector<int> pads; bool stick = false; };
+    std::map<int64_t, Touch> fingers;
+    struct TouchPads {
+        enum { keyboard = -2 };
+        struct Pad { Rect area; int pad; const char* label; bool round; };
+        Rect stick, picture;
+        std::vector<Pad> pads;
+    };
+    TouchPads touchPads() const;
+    bool computerGame() const;
+    void typeOn();
+    void typeInGame(bool);
+    void letGo();
+    void setUp(bool);
+    void drawSetup(Canvas&);
+    void drawPads(Canvas&);
     std::future<game::Shelf> looking;           // through the folder
     std::atomic<bool> lookingOver{false};
     void stopLooking();
     void gamesFound();
     void matchGame();
-    Rect gameArea() const { return gameLarge ? Rect{0, 0, W, H} : stage(); }
+    bool gameFills() const { return gameLarge || (touchScreen && shape == Shape::Short); } // a phone on its side has no room to spare
+    Rect gameArea() const { return gameFills() ? Rect{0, 0, W, H} : stage(); }
     void drawGameFrame(Canvas&);
     void drawGame(Canvas&);
 #endif

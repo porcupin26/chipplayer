@@ -6,6 +6,7 @@
 #include <atomic>
 #include <cmath>
 #include <mutex>
+#include <set>
 #include <string>
 #include <vector>
 #ifdef __ANDROID__
@@ -21,6 +22,8 @@ struct Window final : ui::Platform {
     std::string failed;
     std::filesystem::path library;
 
+    bool hasDiscussions() const override { return true; }
+    void discussions() override { SDL_OpenURL("https://github.com/porcupin26/chipplayer/discussions"); }
     void openFiles() override {
         static const SDL_DialogFileFilter filters[] = {{"All files", "*"}, {"SID tunes", "sid;psid;rsid"}};
         SDL_ShowOpenFileDialog([](void* self, const char* const* files, int) {
@@ -78,13 +81,17 @@ void Window::playing(bool, const std::string& title) { SDL_SetWindowTitle(window
 #endif
 
 // Files picked on Android are lent for a moment, so they are copied into the player's own folder.
-std::vector<std::filesystem::path> take(const std::vector<std::string>& files, [[maybe_unused]] const std::filesystem::path& library, [[maybe_unused]] std::string& error) {
+std::vector<std::filesystem::path> take([[maybe_unused]] ui::App& app, const std::vector<std::string>& files, [[maybe_unused]] const std::filesystem::path& library, [[maybe_unused]] std::string& error) {
     std::vector<std::filesystem::path> paths;
 #ifdef __ANDROID__
     for (const auto& f : files) {
         size_t size = 0;
         void* data = SDL_LoadFile(f.c_str(), &size);
-        const auto path = library / core::pathFromUtf8(core::safeFileName(nameOf(f)));
+        const auto name = nameOf(f);
+        const auto path = library / core::pathFromUtf8(core::safeFileName(name));
+#ifdef CHIPPLAYER_GAMES
+        if (const auto* bytes = static_cast<const uint8_t*>(data); data && size && size <= (32u << 20) && app.keepGame(name, {bytes, bytes + size})) { SDL_free(data); continue; }
+#endif
         if (!data || !size || size > (32u << 20)) error = "A file could not be read";
         else if (!core::writeFile(path, data, size)) error = "A file could not be copied";
         else paths.push_back(path);
@@ -96,17 +103,84 @@ std::vector<std::filesystem::path> take(const std::vector<std::string>& files, [
     return paths;
 }
 
-#ifndef __ANDROID__
 #ifdef CHIPPLAYER_GAMES
 std::atomic<game::Machine*> machine{nullptr};
 unsigned gameCode(SDL_Keycode k) {              // libretro and SDL agree about everything that is a character
     switch (k) {
     case SDLK_UP: return 273; case SDLK_DOWN: return 274; case SDLK_RIGHT: return 275; case SDLK_LEFT: return 276;
-    case SDLK_LCTRL: return 306; case SDLK_RCTRL: return 305; case SDLK_LSHIFT: return 304; case SDLK_RSHIFT: return 303; case SDLK_LALT: return 308;
-    default: return k >= SDLK_F1 && k <= SDLK_F12 ? 282 + unsigned(k - SDLK_F1) : k < 128 ? unsigned(k) : 0;
+    case SDLK_INSERT: return 277; case SDLK_HOME: return 278; case SDLK_END: return 279; case SDLK_PAGEUP: return 280; case SDLK_PAGEDOWN: return 281;
+    case SDLK_RSHIFT: return 303; case SDLK_LSHIFT: return 304; case SDLK_RCTRL: return 305; case SDLK_LCTRL: return 306; case SDLK_RALT: return 307; case SDLK_LALT: return 308;
+    case SDLK_KP_0: return 256; case SDLK_KP_PERIOD: return 266; case SDLK_KP_DIVIDE: return 267; case SDLK_KP_MULTIPLY: return 268; case SDLK_KP_MINUS: return 269; case SDLK_KP_PLUS: return 270; case SDLK_KP_ENTER: return 271;
+    default: return k >= SDLK_F1 && k <= SDLK_F12 ? 282 + unsigned(k - SDLK_F1) : k >= SDLK_KP_1 && k <= SDLK_KP_9 ? 257 + unsigned(k - SDLK_KP_1) : k < 128 ? unsigned(k) : 0;
+    }
+}
+
+// Gamepads, and joysticks SDL does not know as such. The first one plays with joystick 2 or as player 1, the next as the other.
+class Sticks {
+public:
+    ~Sticks() { for (auto& d : devices) close(d); }
+    void event(const SDL_Event& e, ui::App& app) {
+        switch (e.type) {
+        case SDL_EVENT_JOYSTICK_ADDED: {
+            Device d{e.jdevice.which, nullptr, nullptr, {}};
+            if (SDL_IsGamepad(d.id)) d.pad = SDL_OpenGamepad(d.id); else d.stick = SDL_OpenJoystick(d.id);
+            if (d.pad || d.stick) devices.push_back(std::move(d));
+            break;
+        }
+        case SDL_EVENT_JOYSTICK_REMOVED:
+            for (size_t i = 0; i < devices.size(); ++i) if (devices[i].id == e.jdevice.which) {
+                for (size_t n = i; n < devices.size(); ++n) { for (const auto& w : std::set<std::string>(devices[n].held)) app.gameStick(prefix(n) + w, false); devices[n].held.clear(); } // the others move up
+                close(devices[i]);
+                devices.erase(devices.begin() + long(i));
+                break;
+            }
+            break;
+        case SDL_EVENT_GAMEPAD_BUTTON_DOWN: case SDL_EVENT_GAMEPAD_BUTTON_UP: hold(app, e.gbutton.which, true, "b" + std::to_string(e.gbutton.button), e.gbutton.down); break;
+        case SDL_EVENT_JOYSTICK_BUTTON_DOWN: case SDL_EVENT_JOYSTICK_BUTTON_UP: hold(app, e.jbutton.which, false, "b" + std::to_string(e.jbutton.button), e.jbutton.down); break;
+        case SDL_EVENT_GAMEPAD_AXIS_MOTION: axis(app, e.gaxis.which, true, e.gaxis.axis, e.gaxis.value); break;
+        case SDL_EVENT_JOYSTICK_AXIS_MOTION: axis(app, e.jaxis.which, false, e.jaxis.axis, e.jaxis.value); break;
+        case SDL_EVENT_JOYSTICK_HAT_MOTION:      // as the cross of a gamepad
+            hold(app, e.jhat.which, false, "b11", e.jhat.value & SDL_HAT_UP); hold(app, e.jhat.which, false, "b12", e.jhat.value & SDL_HAT_DOWN);
+            hold(app, e.jhat.which, false, "b13", e.jhat.value & SDL_HAT_LEFT); hold(app, e.jhat.which, false, "b14", e.jhat.value & SDL_HAT_RIGHT);
+            break;
+        default: break;
+        }
+    }
+
+private:
+    struct Device { SDL_JoystickID id; SDL_Gamepad* pad; SDL_Joystick* stick; std::set<std::string> held; };
+    std::vector<Device> devices;
+    static void close(Device& d) { if (d.pad) SDL_CloseGamepad(d.pad); if (d.stick) SDL_CloseJoystick(d.stick); }
+    static std::string prefix(size_t n) { return n ? "2." : ""; }
+    void hold(ui::App& app, SDL_JoystickID id, bool pad, const std::string& what, bool down) {
+        for (size_t n = 0; n < devices.size() && n < 2; ++n) {
+            auto& d = devices[n];
+            if (d.id != id || pad != (d.pad != nullptr) || down == (d.held.count(what) > 0)) continue; // a gamepad reports as a joystick, too
+            if (down) d.held.insert(what); else d.held.erase(what);
+            app.gameStick(prefix(n) + what, down);
+        }
+    }
+    void axis(ui::App& app, SDL_JoystickID id, bool pad, int axis, int value) {
+        const auto name = "a" + std::to_string(axis);
+        hold(app, id, pad, name + "-", value < -16000);
+        hold(app, id, pad, name + "+", value > 16000);
+    }
+};
+#endif
+#if defined(CHIPPLAYER_GAMES) && defined(__ANDROID__)
+// The tunes go through the service, which plays on without a window. A game has its sound only while it runs.
+void SDLCALL gameSound(void* user, SDL_AudioStream* stream, int more, int) {
+    auto& app = *static_cast<ui::App*>(user);
+    float buffer[2 * 512];
+    for (int frames = more / int(2 * sizeof(float)); frames > 0;) {
+        const int n = std::min(frames, 512);
+        app.machine.render(buffer, n);
+        SDL_PutAudioStreamData(stream, buffer, n * int(2 * sizeof(float)));
+        frames -= n;
     }
 }
 #endif
+#ifndef __ANDROID__
 #ifdef CHIPPLAYER_GAMES
 // Where emulators may be: where the user says, beside the player's settings, and where RetroArch keeps its own.
 std::vector<std::filesystem::path> emulators(const std::filesystem::path& given, const std::filesystem::path& home) {
@@ -165,6 +239,9 @@ int main(int argc, char** argv) {
 #ifndef __ANDROID__
     SDL_InitSubSystem(SDL_INIT_AUDIO);           // without it there is still something to see, and a message
 #endif
+#ifdef CHIPPLAYER_GAMES
+    SDL_InitSubSystem(SDL_INIT_GAMEPAD);
+#endif
     Window platform;
 #ifdef __ANDROID__
     constexpr bool touch = true;
@@ -200,6 +277,15 @@ int main(int argc, char** argv) {
 #ifdef __ANDROID__
         ui::App& app = engine.app;
         engine.attach(&platform);
+#ifdef CHIPPLAYER_GAMES
+        if (!app.gaming()) {
+            std::lock_guard<std::recursive_mutex> guard(engine.lock);
+            const auto home = platform.library.parent_path();
+            std::error_code e;
+            for (const char* f : {"games", "emulators", "firmware"}) std::filesystem::create_directories(home / f, e);
+            app.setGames(home / "games", {home / "emulators"}, home / "firmware");
+        }
+#endif
 #else
         ui::App app(platform, player, home / "settings.json", platform.library, touch);
         if (!soundError.empty()) app.say(soundError);
@@ -230,6 +316,12 @@ int main(int argc, char** argv) {
         bool visible = true, moved = true;
 #ifdef __ANDROID__
         bool away = false;                       // the player is on a car's screen
+#endif
+#ifdef CHIPPLAYER_GAMES
+        Sticks sticks;
+#ifdef __ANDROID__
+        SDL_AudioStream* gameStream = nullptr;
+#endif
 #endif
         double nextFrame = 0, repaint = 0;       // the first pictures after a return may get lost, so there are more for a second
         const auto density = [&] { return double(std::max(.1f, SDL_GetWindowPixelDensity(platform.window))); };
@@ -265,7 +357,18 @@ int main(int argc, char** argv) {
                 const auto at = [&](float x, float y) { return ui::Point{x * density() - usable.x, y * density() - usable.y}; };
 #ifdef CHIPPLAYER_GAMES
                 if ((e.type == SDL_EVENT_KEY_DOWN || e.type == SDL_EVENT_KEY_UP) && app.gaming()) {
-                    if (!e.key.repeat) app.gameKey(gameCode(e.key.key), e.type == SDL_EVENT_KEY_DOWN, e.key.key < 128 ? e.key.key : 0);
+                    if (e.key.key == SDLK_AC_BACK) { if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat) app.back(); }
+                    else if (!e.key.repeat) app.gameKey(gameCode(e.key.key), e.type == SDL_EVENT_KEY_DOWN, e.key.key < 128 ? e.key.key : 0);
+                    continue;
+                }
+                sticks.event(e, app);
+                if (e.type == SDL_EVENT_SCREEN_KEYBOARD_HIDDEN) app.keyboardGone();
+                if (e.type == SDL_EVENT_TEXT_INPUT && app.gaming()) { app.gameText(e.text.text); continue; }
+                if ((e.type == SDL_EVENT_FINGER_DOWN || e.type == SDL_EVENT_FINGER_UP || e.type == SDL_EVENT_FINGER_MOTION || e.type == SDL_EVENT_FINGER_CANCELED) && app.gaming()) {
+                    int w = 0, h = 0;
+                    SDL_GetWindowSize(platform.window, &w, &h);
+                    const auto p = at(e.tfinger.x * float(w), e.tfinger.y * float(h));
+                    app.gameTouch(int64_t(e.tfinger.fingerID), p.x, p.y, e.type == SDL_EVENT_FINGER_DOWN ? ui::App::Finger::Down : e.type == SDL_EVENT_FINGER_MOTION ? ui::App::Finger::Moved : ui::App::Finger::Up);
                     continue;
                 }
 #endif
@@ -281,7 +384,7 @@ int main(int argc, char** argv) {
                 case SDL_EVENT_MOUSE_WHEEL: { const auto p = at(e.wheel.mouse_x, e.wheel.mouse_y); app.wheel(p.x, p.y, e.wheel.y); break; }
                 case SDL_EVENT_TEXT_INPUT: app.type(e.text.text); break;
                 case SDL_EVENT_DROP_FILE: if (e.drop.data) dropped.emplace_back(e.drop.data); break;
-                case SDL_EVENT_DROP_COMPLETE: { std::string error; app.open(take(dropped, platform.library, error)); dropped.clear(); break; }
+                case SDL_EVENT_DROP_COMPLETE: { std::string error; if (const auto paths = take(app, dropped, platform.library, error); !paths.empty()) app.open(paths); dropped.clear(); break; }
                 case SDL_EVENT_KEY_DOWN: {
                     const bool command = e.key.mod & (SDL_KMOD_CTRL | SDL_KMOD_GUI), text = app.wantsText();
                     switch (e.key.key) {
@@ -323,10 +426,23 @@ int main(int argc, char** argv) {
                     files.swap(platform.chosen);
                     error.swap(platform.failed);
                 }
-                if (!files.empty()) { const auto paths = take(files, platform.library, error); if (!paths.empty()) app.open(paths); }
+                if (!files.empty()) { const auto paths = take(app, files, platform.library, error); if (!paths.empty()) app.open(paths); }
                 if (!error.empty()) app.say(error);
             }
 #ifdef __ANDROID__
+#ifdef CHIPPLAYER_GAMES
+            app.gameAway(!visible);
+            if (app.gaming() != (gameStream != nullptr)) {
+                if (gameStream) { SDL_DestroyAudioStream(gameStream); gameStream = nullptr; }
+                else {
+                    SDL_InitSubSystem(SDL_INIT_AUDIO);
+                    const SDL_AudioSpec spec{SDL_AUDIO_F32, 2, 48000};
+                    gameStream = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, gameSound, &app);
+                    if (gameStream) SDL_ResumeAudioStreamDevice(gameStream);
+                    else { app.closeGame(true); app.say(SDL_GetError()); } // the sound is its clock
+                }
+            }
+#endif
             const double now = seconds();
             const bool news = engine.tick() || now < repaint;
             if (engine.lent()) {
@@ -351,7 +467,12 @@ int main(int argc, char** argv) {
             const bool news = app.tick(now) || now < repaint;
 #endif
             if (!visible || !(news || moved) || now < nextFrame) continue;
-            nextFrame = now + (touch ? 1 / 32. : 1 / 62.);
+#ifdef CHIPPLAYER_GAMES
+            const bool quick = !touch || app.gaming();
+#else
+            const bool quick = !touch;
+#endif
+            nextFrame = now + (quick ? 1 / 62. : 1 / 32.);
             if (moved) {
                 moved = false;
                 int pw = 0, ph = 0;
@@ -378,11 +499,15 @@ int main(int argc, char** argv) {
             if (SDL_RenderPresent(renderer)) ++drawn;
         }
 #ifdef __ANDROID__
+#ifdef CHIPPLAYER_GAMES
+        app.closeGame(false);
+        if (gameStream) SDL_DestroyAudioStream(gameStream);
+#endif
         engine.attach(nullptr);
 #else
         platform.playing(false, "");
 #endif
-#ifdef CHIPPLAYER_GAMES
+#if defined(CHIPPLAYER_GAMES) && !defined(__ANDROID__)
         if (stream) SDL_LockAudioStream(stream); // the sound must not ask a machine that is gone
         machine = nullptr;
         if (stream) SDL_UnlockAudioStream(stream);

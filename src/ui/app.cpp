@@ -76,6 +76,9 @@ void App::loadSettings() {
     settings.endless = std::clamp(j["endlessSeconds"].num(settings.endless), 30., 1800.);
     repeat = j["repeat"].text() == "song" ? Repeat::Song : j["repeat"].text() == "tune" || j["repeat"].truth() ? Repeat::Tune : Repeat::Off; // it was only true or false once
     skipShort = j["skipShort"].truth(true);
+#ifdef CHIPPLAYER_GAMES
+    controls.load(j["gameKeys"]);
+#endif
     address = net::normalBase(j["server"].text());
     secret = token = j["serverToken"].text();
     bundle = j["bundle"].text();
@@ -94,6 +97,9 @@ void App::save() {
     j.set("endlessSeconds", settings.endless).set("repeat", repeat == Repeat::Song ? "song" : repeat == Repeat::Tune ? "tune" : "").set("server", server.address()).set("serverToken", server.address().empty() ? "" : secret);
     j.set("bundle", bundle).set("skipShort", skipShort);
     if (library.empty()) j.set("folder", core::toUtf8(folder));
+#ifdef CHIPPLAYER_GAMES
+    j.set("gameKeys", controls.save());
+#endif
     const auto text = j.dump();
     if (!core::writeFile(settingsFile, text.data(), text.size())) return;
     std::error_code ec; // the token is nobody else's business
@@ -595,6 +601,13 @@ void App::open(const std::vector<fs::path>& paths) {
 }
 
 bool App::back() {
+#ifdef CHIPPLAYER_GAMES
+    if (gaming()) {
+        if (settingUp) { if (asked >= 0) asked = -1; else setUp(false); } else if (typingGame) typeInGame(false); else closeGame(true);
+        touchUp();
+        return true;
+    }
+#endif
     if (focus != Field::None) { setFocus(Field::None); return true; }
     if (removing) { removing = false; touchUp(); return true; }
     if (picking && tab == Tab::Server) { closeFormats(); return true; }

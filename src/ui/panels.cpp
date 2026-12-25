@@ -157,14 +157,17 @@ void App::drawHeader(Canvas& c) {
         logo(c, 14, c64() ? 14 : 9, c64() ? 35 : 44);
         const double x = c64() ? 50 : 68;
         c.text({x, 8, 230, 30}, "CHIPPLAYER", 27, t.cream, Font::Bold);
-        c.text({226, 14, 84, 20}, "v" CHIPPLAYER_VERSION, 12, t.muted, Font::Mono, Align::Right);
+        const auto link = [&](double y, const char* label, std::function<void()> action) {
+            const Rect r{226, y, 90, 17};
+            c.text(r, label, 11, orange, Font::Bold, Align::Right);
+            c.line(r.right() - Canvas::textWidth(label, 11, Font::Bold), y + 15.5, r.right(), y + 15.5, Color(orange, .6f));
+            buttons.push_back({r, std::move(action)});
+        };
+        const int links = int(platform.hasDiscussions()) + int(platform.hasAbout());
+        c.text({226, links > 1 ? 4. : 14., links ? 90. : 84., links > 1 ? 16. : 20.}, "v" CHIPPLAYER_VERSION, 12, t.muted, Font::Mono, Align::Right);
+        if (platform.hasDiscussions()) link(links > 1 ? 22 : 37, "DISCUSSIONS", [this] { platform.discussions(); });
         c.text({x + 1, 38, 230, 16}, !shown ? "SID, PAULA AND FM" : c64() ? "SOUND INTERFACE DEVICE" : arcade() ? "ARCADES AND COMPUTERS" : "THE AMIGA'S SOUND CHIP", 11, t.muted, Font::Bold);
-        if (platform.hasAbout()) {
-            const Rect link{226, 36, 90, 20};
-            c.text(link, "REPORT ABUSE", 11, orange, Font::Bold, Align::Right);
-            c.line(link.right() - Canvas::textWidth("REPORT ABUSE", 11, Font::Bold), 53, link.right(), 53, Color(orange, .6f));
-            buttons.push_back({link, [this] { platform.reportAbuse(); }});
-        }
+        if (platform.hasAbout()) link(links > 1 ? 41 : 37, "REPORT ABUSE", [this] { platform.reportAbuse(); });
         const Rect box{320, 10, scopeBox.x - 332, 26};
         c.round(box, 3, t.screen);
         c.frame(box, 3, t.border);
@@ -173,13 +176,17 @@ void App::drawHeader(Canvas& c) {
         return;
     }
     logo(c, 9, h.h / 2 - (c64() ? 13 : 14), c64() ? 26 : 28);
-    const double edge = shape == Shape::Short ? tabs.x : W, w = edge - 56 - (platform.hasAbout() ? 58 : 0);
-    if (platform.hasAbout()) {
-        const Rect link{edge - 62, 0, 56, h.h};
-        c.text({link.x, h.h / 2 - 13, link.w, 13}, "REPORT", 10.5, orange, Font::Bold, Align::Center);
-        c.text({link.x, h.h / 2, link.w, 13}, "ABUSE", 10.5, orange, Font::Bold, Align::Center);
-        buttons.push_back({link, [this] { platform.reportAbuse(); }});
-    }
+    double edge = shape == Shape::Short ? tabs.x : W;
+    const auto link = [&](const char* above, const char* below, std::function<void()> action) {
+        const Rect r{edge - 62, 0, 56, h.h};
+        c.text({r.x, h.h / 2 - (*below ? 13 : 6.5), r.w, 13}, above, 10.5, orange, Font::Bold, Align::Center);
+        c.text({r.x, h.h / 2, r.w, 13}, below, 10.5, orange, Font::Bold, Align::Center);
+        buttons.push_back({r, std::move(action)});
+        edge -= 58;
+    };
+    if (platform.hasAbout()) link("REPORT", "ABUSE", [this] { platform.reportAbuse(); });
+    if (platform.hasDiscussions()) link("DISCUSS", "", [this] { platform.discussions(); });
+    const double w = edge - 56;
     c.text({44, h.h / 2 - 19, w, 21}, shown ? title : title + " " CHIPPLAYER_VERSION, 15.5, t.cream, Font::Bold);
     c.text({44, h.h / 2 + 2, w, 16}, more, 11.5, ink);
     const char* const names[] = {"PLAYER", "TUNES"};

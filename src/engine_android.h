@@ -25,6 +25,8 @@ private:
     struct Through final : ui::Platform {       // to the window, while there is one
         ui::Platform* to = nullptr;
         void openFiles() override { if (to) to->openFiles(); }
+        bool hasDiscussions() const override { return to && to->hasDiscussions(); }
+        void discussions() override { if (to) to->discussions(); }
         void typing(bool on, ui::Rect r, Text t) override { if (to) to->typing(on, r, t); }
         std::string clipboard() override { return to ? to->clipboard() : ""; }
         void playing(bool, const std::string&) override {}

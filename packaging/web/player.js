@@ -45,6 +45,7 @@
     },
     openFiles() { files.click(); },
     report() { open('https://github.com/porcupin26/chipplayer/issues', '_blank', 'noopener'); },
+    discussions() { open('https://github.com/porcupin26/chipplayer/discussions', '_blank', 'noopener'); },
     about() { open('/about', '_blank', 'noopener'); },
   };
   const typed = (done) => {

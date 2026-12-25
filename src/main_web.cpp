@@ -15,6 +15,7 @@ EM_JS(void, page_playing, (int on, const char* title, const char* file), { if (M
 EM_JS(void, page_accept, (), { if (Module.page.accept) Module.page.accept(); });
 EM_JS(void, page_open_files, (), { if (Module.page.openFiles) Module.page.openFiles(); });
 EM_JS(void, page_about, (), { if (Module.page.about) Module.page.about(); });
+EM_JS(void, page_discussions, (), { if (Module.page.discussions) Module.page.discussions(); });
 EM_JS(void, page_report, (), { if (Module.page.report) Module.page.report(); });
 EM_JS(char*, page_kept, (), { var s = Module.page.kept(), n = lengthBytesUTF8(s) + 1, p = _malloc(n); stringToUTF8(s, p, n); return p; });
 
@@ -35,6 +36,8 @@ struct Page final : ui::Platform {
     bool hasAbout() const override { return kind != Television; }
     void about() override { page_about(); }
     void reportAbuse() override { page_report(); }
+    bool hasDiscussions() const override { return kind != Television; }
+    void discussions() override { page_discussions(); }
     void openFiles() override { page_open_files(); }
     void typing(bool on, ui::Rect r, Text text) override { page_typing(on, app && on ? app->text().c_str() : "", text == Text::Secret, r.x, r.y, r.w, r.h); }
     std::string clipboard() override { return {}; }

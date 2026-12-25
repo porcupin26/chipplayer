@@ -24,6 +24,8 @@ public:
     void stop();
     void frame();                       // for the tests: one picture, on the caller's thread
     bool running() const { return loaded; }
+    void hurry(bool on) { fast = on; }  // as fast as it goes, without sound: for loading
+    bool hurries() const { return fast; }
     void pause(bool on) { paused = on; }
     bool isPaused() const { return paused; }
     void hold(Pad p, bool down, int player = -1) {  // -1: both, as C64 games disagree about which joystick they want
@@ -44,7 +46,7 @@ public:
 private:
     friend struct Hooks;
     void* library = nullptr;
-    std::atomic<bool> loaded{false}, paused{false}, quit{false};
+    std::atomic<bool> loaded{false}, paused{false}, quit{false}, fast{false};
     std::array<std::atomic<uint32_t>, 2> pads{};
     std::array<std::atomic<bool>, 512> keys{};
     struct Press { unsigned code; bool down; uint32_t character; };

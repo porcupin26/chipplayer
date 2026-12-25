@@ -185,7 +185,7 @@ bool Machine::load(const std::filesystem::path& where, const std::filesystem::pa
     readAt = stored = 0;
     phase = 0;
     missed = 0;
-    paused = false;
+    paused = fast = false;
     loaded = true;
     return true;
 }
@@ -209,7 +209,7 @@ void Machine::start() {
         const size_t enough = size_t(soundOut * .05); // 50 ms ahead: less crackles, more is felt
         while (!quit) {
             bool wait = paused;
-            if (!wait) { std::lock_guard<std::mutex> guard(lock); wait = stored >= enough; }
+            if (!wait && !fast) { std::lock_guard<std::mutex> guard(lock); wait = stored >= enough; }
             if (wait) std::this_thread::sleep_for(std::chrono::milliseconds(2));
             else api.run();
         }
@@ -230,6 +230,7 @@ void Machine::stop() {
 }
 
 void Machine::sound(const int16_t* s, size_t frames) {
+    if (fast) return;
     std::lock_guard<std::mutex> guard(lock);
     const size_t room = ring.size() / 2;
     const double step = soundIn / soundOut;
@@ -252,7 +253,7 @@ void Machine::render(float* out, int frames) {
     if (room) readAt = (readAt + n) % room;
     stored -= n;
     std::fill(out + 2 * n, out + 2 * size_t(frames), 0.f);
-    if (n < size_t(frames) && !paused && latest.count > 30) ++missed;
+    if (n < size_t(frames) && !paused && !fast && latest.count > 30) ++missed;
 }
 
 bool Machine::picture(Picture& p) const {
