@@ -270,7 +270,7 @@ bool App::gameTouch(int64_t finger, double px, double py, Finger what) {
     const auto t = touchPads();
     if (what == Finger::Down) {
         Touch f;
-        f.stick = t.stick.inset(-8).contains(p.x, p.y);
+        f.stick = t.stick.inset(-8).contains(p.x, p.y) || (t.sides && p.x < t.stick.right() && p.y > t.stick.y); // up to the corner, as thumbs wander
         if (!f.stick) {
             for (const auto& z : t.pads) if (z.area.inset(z.round ? -6 : -2).contains(p.x, p.y)) {
                 if (z.pad == TouchPads::keyboard) { typeInGame(!typingGame); return true; }
