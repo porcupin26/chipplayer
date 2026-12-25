@@ -129,6 +129,9 @@ public:
     void gameStick(const std::string& what, bool down); // a gamepad's part, as Controls names them
     enum class Finger { Down, Up, Moved };
     bool gameTouch(int64_t finger, double x, double y, Finger); // true when it was for the game's controls
+    bool gameMouse() const { return gaming() && !settingUp && playing.system == game::System::Amiga; } // many of its games want one
+    bool overGame(double x, double y) const { const Rect a = gameArea(); return Rect{a.x, a.y + 36, a.w, a.h - 36}.contains(x / unit, y / unit); }
+    void gameMouseMoved(double dx, double dy); // pixels
     void gameText(const std::string&);
     void keyboardGone() { typeInGame(false); }          // the system has put it away
     void gameAway(bool);                // nobody looks, so the game waits
@@ -230,10 +233,10 @@ private:
     void otherDrives();
     std::string toType;
     double typeNext = 0;
-    struct Touch { std::vector<int> pads; bool stick = false; };
+    struct Touch { std::vector<int> pads; bool stick = false, mouse = false; Point from{0, 0}, last{0, 0}; double since = 0; };
     std::map<int64_t, Touch> fingers;
     struct TouchPads {
-        enum { keyboard = -2 };
+        enum { keyboard = -2, leftButton = -3, rightButton = -4 };
         struct Pad { Rect area; int pad; const char* label; bool round; };
         Rect stick, picture;
         std::vector<Pad> pads;

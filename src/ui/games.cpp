@@ -207,6 +207,7 @@ App::TouchPads App::touchPads() const {
     if (computer) {
         strip = {{key(27), playing.system == System::C64 ? "STOP" : "ESC"}, {key(32), "SPACE"}, {key(13), "RETURN"}, {key('1'), "1"}, {key('2'), "2"},
                  {TouchPads::keyboard, "ABC"}, {key(282), "F1"}, {key(284), "F3"}, {key(286), "F5"}, {key(288), "F7"}, {key('y'), "Y"}, {key('n'), "N"}};
+        if (playing.system == System::Amiga) { strip[10] = {TouchPads::leftButton, "L MOUSE"}; strip[11] = {TouchPads::rightButton, "R MOUSE"}; }
     } else strip = {{Select, "SELECT"}, {Start, "START"}};
     const bool more = playing.system == System::Snes || playing.system == System::MegaDrive;
     const double pad = upright ? 146 : 132;
@@ -237,7 +238,8 @@ bool App::gameTouch(int64_t finger, double px, double py, Finger what) {
     const auto now = fingers.find(finger);
     if (what == Finger::Up) {
         if (now == fingers.end()) return false;
-        for (const int pad : now->second.pads) controls.hold(machine, pad, by, false);
+        for (const int pad : now->second.pads) if (pad < -2) machine.click(pad == TouchPads::rightButton, false); else controls.hold(machine, pad, by, false);
+        if (const auto& f = now->second; f.mouse && time - f.since < .35 && std::hypot(p.x - f.from.x, p.y - f.from.y) < 10) machine.tap();
         fingers.erase(now);
         return true;
     }
@@ -251,14 +253,20 @@ bool App::gameTouch(int64_t finger, double px, double py, Finger what) {
                 f.pads = {z.pad};
                 break;
             }
-            if (f.pads.empty()) return false;
-            controls.hold(machine, f.pads[0], by, true);
+            if (f.pads.empty()) {
+                if (!gameMouse() || !t.picture.contains(p.x, p.y)) return false;
+                f.mouse = true;
+                f.from = f.last = p;
+                f.since = time;
+            } else if (f.pads[0] < -2) machine.click(f.pads[0] == TouchPads::rightButton, true);
+            else controls.hold(machine, f.pads[0], by, true);
         }
         fingers[finger] = f;
         if (!f.stick) return true;
     }
     const auto it = fingers.find(finger);
     if (it == fingers.end()) return false;
+    if (auto& f = it->second; f.mouse) { gameMouseMoved((p.x - f.last.x) * unit, (p.y - f.last.y) * unit); f.last = p; return true; }
     if (!it->second.stick) return true;
     // Eight ways, from the middle of the stick
     const double dx = p.x - t.stick.x - t.stick.w / 2, dy = p.y - t.stick.y - t.stick.h / 2, far = std::hypot(dx, dy);
@@ -274,6 +282,12 @@ bool App::gameTouch(int64_t finger, double px, double py, Finger what) {
     for (const int pad : pads) controls.hold(machine, pad, by, true);
     it->second.pads = pads;
     return true;
+}
+
+void App::gameMouseMoved(double dx, double dy) {
+    const Rect r = touchScreen ? touchPads().picture : gameArea();
+    const double one = std::max(.1, std::min(r.w, r.h * 4 / 3) * unit / 320); // pixels of ours to one of the Amiga's
+    machine.mouse(dx / one * 1.2, dy / one * 1.2);
 }
 
 // --- what is seen ---------------------------------------------------------------------------------------
@@ -301,7 +315,7 @@ void App::drawGameFrame(Canvas& c) {
     double x = a.right() - 6 - n * w - (n - 1) * gap;
     if (!upright) c.text({a.x + 10, a.y + 6, x - a.x - 16, h}, playing.name, 14, 0xeee4cc, Font::Bold);
     for (auto& e : all) { button(c, {x, a.y + 6, w, h}, e.label, std::move(e.action), e.on); x += w + gap; }
-    if (!touchScreen) c.text({a.x + 10, a.bottom() - 22, a.w - 20, 18}, computer ? "Arrows and Ctrl: joystick 2  \xc2\xb7  Esc: RUN/STOP  \xc2\xb7  KEYS shows and changes them all" : "Arrows, Z and X  \xc2\xb7  Enter: start  \xc2\xb7  Shift: select  \xc2\xb7  Esc: back to the tune  \xc2\xb7  KEYS shows and changes them all", 11, 0x9a917f, Font::Regular, Align::Center);
+    if (!touchScreen) c.text({a.x + 10, a.bottom() - 22, a.w - 20, 18}, gameMouse() ? "The mouse is the Amiga's, over the picture  \xc2\xb7  Arrows and Ctrl: joystick  \xc2\xb7  KEYS shows and changes them all" : computer ? "Arrows and Ctrl: joystick 2  \xc2\xb7  Esc: RUN/STOP  \xc2\xb7  KEYS shows and changes them all" : "Arrows, Z and X  \xc2\xb7  Enter: start  \xc2\xb7  Shift: select  \xc2\xb7  Esc: back to the tune  \xc2\xb7  KEYS shows and changes them all", 11, 0x9a917f, Font::Regular, Align::Center);
 }
 
 void App::drawSetup(Canvas& c) {
@@ -361,7 +375,7 @@ void App::drawPads(Canvas& c) {
     }
     c.ball(x + (int(held(game::Right)) - int(held(game::Left))) * r * .24, y + (int(held(game::Down)) - int(held(game::Up))) * r * .24, r * .36, 0x6b6356, 0x3a352e);
     for (const auto& z : t.pads) {
-        const bool on = z.pad == TouchPads::keyboard ? typingGame : held(z.pad);
+        const bool on = z.pad == TouchPads::keyboard ? typingGame : z.pad < -2 ? std::any_of(fingers.begin(), fingers.end(), [&](const auto& f) { return !f.second.pads.empty() && f.second.pads[0] == z.pad; }) : held(z.pad);
         const Rect a = z.area;
         if (z.round) c.ball(a.x + a.w / 2, a.y + a.h / 2, a.w / 2, on ? 0xf0a04b : 0x8a3a30, on ? 0xb47838 : 0x5a231c);
         else { c.gradient(a, on ? 0xf0a04b : 0x4a443c, on ? 0xb47838 : 0x38332c, 4); c.frame(a, 4, 0x5a5348); }

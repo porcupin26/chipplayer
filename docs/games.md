@@ -74,6 +74,17 @@ wanted keys; ABC opens the phone's keyboard.
 SWAP JOY exchanges the joysticks. FAST hurries, without sound: C64 disks load as slowly as they did. Esc closes the game on the consoles; on
 the C64 it is RUN/STOP, so there it is CLOSE.
 
+## Disks
+
+Put all disks of a game into the folder, named alike: `Game (Disk 1).adf`, `Game (Disk 2).adf`, or `(Side A)` and `(Side B)`. An Amiga gets
+each in a drive of its own, up to four, so that most games need not ask. For the others DISK puts in the next one. Some games do not start
+with more than one drive: KEYS has a switch for that, which the player remembers.
+
+## The Amiga's mouse
+
+On a computer it is your mouse, over the picture. On a phone, slide a finger over the picture to move the pointer and tap to click; L MOUSE
+and R MOUSE hold the buttons.
+
 ## Measured (one PC, x86-64, freely licensed games)
 
 | Machine | Emulator | Licence | Desktop, times real speed | Browser's download, gzip | In Chrome, per picture |
@@ -94,5 +105,5 @@ the C64 it is RUN/STOP, so there it is CLOSE.
 
 ## Missing
 
-Changing disks; choosing another version of a game; saving. On a computer also: a setting for the folder, and games in ZIPs. Not tried: Firefox, Safari, a real
+Choosing another version of a game; saving. On a computer also: a setting for the folder, and games in ZIPs. Not tried: Firefox, Safari, a real
 phone, a real gamepad.

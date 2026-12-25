@@ -127,10 +127,26 @@ struct Machine::Hooks {
     static size_t RETRO_CALLCONV batch(const int16_t* s, size_t n) { self->sound(s, n); return n; }
     static void RETRO_CALLCONV poll() {
         std::vector<Press> now;
-        { std::lock_guard<std::mutex> guard(self->lock); now.swap(self->presses); }
+        {
+            std::lock_guard<std::mutex> guard(self->lock);
+            now.swap(self->presses);
+            const auto part = [](double& all) { const int n = int(std::clamp(all, -60., 60.)); all -= n; return n; }; // more would be taken for the other way
+            self->movedX = part(self->mouseX);
+            self->movedY = part(self->mouseY);
+            if (self->tapped > 0) --self->tapped;
+        }
         if (typed) for (const auto& p : now) typed(p.down, p.code, p.character, 0);
     }
     static int16_t RETRO_CALLCONV state(unsigned port, unsigned device, unsigned, unsigned id) {
+        if (device == RETRO_DEVICE_MOUSE && port == 0) {
+            switch (id) {
+            case RETRO_DEVICE_ID_MOUSE_X: return int16_t(self->movedX);
+            case RETRO_DEVICE_ID_MOUSE_Y: return int16_t(self->movedY);
+            case RETRO_DEVICE_ID_MOUSE_LEFT: return (self->buttons & 1) || self->tapped > 0;
+            case RETRO_DEVICE_ID_MOUSE_RIGHT: return (self->buttons & 2) != 0;
+            default: return 0;
+            }
+        }
         if (device == RETRO_DEVICE_KEYBOARD) return id < self->keys.size() && self->keys[id];
         return port < 2 && device == RETRO_DEVICE_JOYPAD && id < 16 ? int16_t(self->pads[port] >> id & 1) : int16_t(0);
     }
@@ -209,6 +225,7 @@ void Machine::key(unsigned code, bool down, uint32_t character) {
 }
 void Machine::releaseAll() {
     for (auto& p : pads) p = 0;
+    buttons = tapped = 0;
     for (unsigned i = 0; i < keys.size(); ++i) key(i, false);
 }
 

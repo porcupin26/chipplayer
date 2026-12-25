@@ -362,6 +362,14 @@ int main(int argc, char** argv) {
                     continue;
                 }
                 sticks.event(e, app);
+                if (!touch && app.gameMouse()) { // over the picture the mouse is the game's, and elsewhere the player's
+                    if (e.type == SDL_EVENT_MOUSE_MOTION) app.gameMouseMoved(e.motion.xrel * density(), e.motion.yrel * density());
+                    if (e.type == SDL_EVENT_MOUSE_BUTTON_UP) app.machine.click(e.button.button == SDL_BUTTON_RIGHT, false);
+                    if (e.type == SDL_EVENT_MOUSE_BUTTON_DOWN && (e.button.button == SDL_BUTTON_LEFT || e.button.button == SDL_BUTTON_RIGHT)) {
+                        const auto p = at(e.button.x, e.button.y);
+                        if (app.overGame(p.x, p.y)) { app.machine.click(e.button.button == SDL_BUTTON_RIGHT, true); continue; }
+                    }
+                }
                 if (e.type == SDL_EVENT_SCREEN_KEYBOARD_HIDDEN) app.keyboardGone();
                 if (e.type == SDL_EVENT_TEXT_INPUT && app.gaming()) { app.gameText(e.text.text); continue; }
                 if ((e.type == SDL_EVENT_FINGER_DOWN || e.type == SDL_EVENT_FINGER_UP || e.type == SDL_EVENT_FINGER_MOTION || e.type == SDL_EVENT_FINGER_CANCELED) && app.gaming()) {

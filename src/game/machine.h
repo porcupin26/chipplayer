@@ -37,6 +37,9 @@ public:
     void hold(Pad p, bool down, int player = -1) {  // -1: both, as C64 games disagree about which joystick they want
         for (int i = 0; i < 2; ++i) if (player < 0 || player == i) { if (down) pads[size_t(i)] |= 1u << p; else pads[size_t(i)] &= ~(1u << p); }
     }
+    void mouse(double dx, double dy) { std::lock_guard<std::mutex> guard(lock); mouseX += dx; mouseY += dy; } // in the game's own pixels
+    void click(int button, bool down) { if (down) buttons |= 1 << button; else buttons &= ~(1 << button); } // 0 left, 1 right
+    void tap() { tapped = 8; }          // a short click, on the left
     void key(unsigned code, bool down, uint32_t character = 0); // libretro's codes, which are ASCII where there is one
     void releaseAll();
 
@@ -57,6 +60,9 @@ private:
     std::array<std::atomic<bool>, 512> keys{};
     struct Press { unsigned code; bool down; uint32_t character; };
     std::vector<Press> presses;         // for emulators that want to be told
+    double mouseX = 0, mouseY = 0;
+    int movedX = 0, movedY = 0;         // in this picture
+    std::atomic<int> buttons{0}, tapped{0};
     std::atomic<int> diskCount{0}, inside{0}, wanted{-1};
     int changing = 0;                   // pictures until the new disk goes in
     void turn();
