@@ -12,6 +12,7 @@
 #include "game/shelf.h"
 #include <atomic>
 #include <future>
+#include <set>
 #endif
 #include <functional>
 #include <string>
@@ -224,6 +225,9 @@ private:
     std::vector<std::filesystem::path> gameCores;
     bool settingUp = false, askedKey = false, pausedBefore = false, wentAway = false, awayPaused = false, typingGame = false, typeDown = false;
     int setupPage = 0, asked = -1;              // the control that waits for a key or a button
+    bool manyDrives = false;                    // the Amiga that runs has one for each disk
+    std::set<std::string> oneDrive;             // the games that do not want this
+    void otherDrives();
     std::string toType;
     double typeNext = 0;
     struct Touch { std::vector<int> pads; bool stick = false; };

@@ -4,6 +4,7 @@
 #include <atomic>
 #include <cstdint>
 #include <filesystem>
+#include <map>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -19,13 +20,18 @@ class Machine {
 public:
     ~Machine() { stop(); }
     // `system` is for the firmware some of them want. False: see error().
-    bool load(const std::filesystem::path& core, const std::filesystem::path& file, const std::filesystem::path& system, double sampleRate);
+    bool load(const std::filesystem::path& core, const std::filesystem::path& file, const std::filesystem::path& system, double sampleRate,
+              const std::map<std::string, std::string>& wishes = {}); // wishes: the emulator's own settings, where the usual ones will not do
     void start();                       // a thread of its own, which keeps pace with the sound that is taken
     void stop();
     void frame();                       // for the tests: one picture, on the caller's thread
     bool running() const { return loaded; }
     void hurry(bool on) { fast = on; }  // as fast as it goes, without sound: for loading
     bool hurries() const { return fast; }
+    // The disks it was given as a list (.m3u). One that is put in takes a second, as the game has to see that the last one is out.
+    int disks() const { return diskCount; }
+    int disk() const { return wanted >= 0 ? int(wanted) : int(inside); }
+    void insert(int n) { if (n >= 0 && n < diskCount) wanted = n; }
     void pause(bool on) { paused = on; }
     bool isPaused() const { return paused; }
     void hold(Pad p, bool down, int player = -1) {  // -1: both, as C64 games disagree about which joystick they want
@@ -51,6 +57,9 @@ private:
     std::array<std::atomic<bool>, 512> keys{};
     struct Press { unsigned code; bool down; uint32_t character; };
     std::vector<Press> presses;         // for emulators that want to be told
+    std::atomic<int> diskCount{0}, inside{0}, wanted{-1};
+    int changing = 0;                   // pictures until the new disk goes in
+    void turn();
     std::atomic<unsigned> missed{0};
     std::thread worker;
     std::string trouble, name, systemFolder;

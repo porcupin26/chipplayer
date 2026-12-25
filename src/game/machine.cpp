@@ -27,6 +27,8 @@ struct Core {
     void (*batch)(retro_audio_sample_batch_t); void (*poll)(retro_input_poll_t); void (*state)(retro_input_state_t);
 } api;
 retro_keyboard_event_t typed = nullptr;
+retro_disk_control_ext_callback drive{};         // empty when the emulator has none
+std::map<std::string, std::string> wished;
 
 #ifdef __EMSCRIPTEN__
 template <class F> bool find(void*, const char* name, F& f) {
@@ -85,9 +87,13 @@ struct Machine::Hooks {
         case RETRO_ENVIRONMENT_GET_VARIABLE: {
             auto* v = static_cast<retro_variable*>(data);
             const auto it = options.find(v->key ? v->key : "");
+            if (const auto w = wished.find(v->key ? v->key : ""); w != wished.end()) { v->value = w->second.c_str(); return true; }
             v->value = it == options.end() ? nullptr : it->second.c_str();
             return v->value != nullptr;
         }
+        case RETRO_ENVIRONMENT_GET_DISK_CONTROL_INTERFACE_VERSION: *static_cast<unsigned*>(data) = 1; return true;
+        case RETRO_ENVIRONMENT_SET_DISK_CONTROL_INTERFACE: drive = {}; if (data) std::memcpy(static_cast<void*>(&drive), data, sizeof(retro_disk_control_callback)); return true; // the longer one begins like it
+        case RETRO_ENVIRONMENT_SET_DISK_CONTROL_EXT_INTERFACE: drive = data ? *static_cast<const retro_disk_control_ext_callback*>(data) : retro_disk_control_ext_callback{}; return true;
         case RETRO_ENVIRONMENT_SET_KEYBOARD_CALLBACK: typed = static_cast<const retro_keyboard_callback*>(data)->callback; return true;
         case RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE: *static_cast<bool*>(data) = false; return true;
         case RETRO_ENVIRONMENT_SET_GEOMETRY: self->shape(static_cast<const retro_game_geometry*>(data)); return true;
@@ -135,11 +141,15 @@ void Machine::shape(const retro_game_geometry* g) {
     latest.aspect = g->aspect_ratio > .1f ? g->aspect_ratio : g->base_height ? double(g->base_width) / g->base_height : 4 / 3.;
 }
 
-bool Machine::load(const std::filesystem::path& where, const std::filesystem::path& file, const std::filesystem::path& system, double sampleRate) {
+bool Machine::load(const std::filesystem::path& where, const std::filesystem::path& file, const std::filesystem::path& system, double sampleRate, const std::map<std::string, std::string>& wishes) {
     stop();
     if (self) { trouble = "Another game is running"; return false; }
     trouble.clear();
     options.clear();
+    wished = wishes;
+    drive = {};
+    diskCount = inside = changing = 0;
+    wanted = -1;
     api = {};
     typed = nullptr;
     presses.clear();
@@ -161,7 +171,7 @@ bool Machine::load(const std::filesystem::path& where, const std::filesystem::pa
     api.environment(Hooks::environment);
     api.video(Hooks::video); api.sample(Hooks::sample); api.batch(Hooks::batch); api.poll(Hooks::poll); api.state(Hooks::state);
     api.init();
-    const std::string path = file.string();
+    const std::string path = std::filesystem::absolute(file).string(); // a list of disks is not read otherwise
     retro_game_info g{path.c_str(), nullptr, 0, nullptr};
     if (!about.need_fullpath) {
         std::ifstream f(file, std::ios::binary);
@@ -185,6 +195,7 @@ bool Machine::load(const std::filesystem::path& where, const std::filesystem::pa
     readAt = stored = 0;
     phase = 0;
     missed = 0;
+    if (drive.get_num_images && drive.set_image_index && drive.set_eject_state && drive.get_image_index) { diskCount = int(drive.get_num_images()); inside = int(drive.get_image_index()); }
     paused = fast = false;
     loaded = true;
     return true;
@@ -201,7 +212,18 @@ void Machine::releaseAll() {
     for (unsigned i = 0; i < keys.size(); ++i) key(i, false);
 }
 
-void Machine::frame() { api.run(); }
+// One picture further, and what has to happen between two of them
+void Machine::turn() {
+    if (changing > 0 && --changing == 0) {
+        if (const int n = wanted.exchange(-1); n >= 0 && drive.set_image_index(unsigned(n))) inside = n;
+        drive.set_eject_state(false);
+    } else if (!changing && wanted >= 0) {
+        if (wanted == inside) wanted = -1;
+        else { drive.set_eject_state(true); changing = 50; }
+    }
+    api.run();
+}
+void Machine::frame() { turn(); }
 
 void Machine::start() {
     quit = false;
@@ -211,7 +233,7 @@ void Machine::start() {
             bool wait = paused;
             if (!wait && !fast) { std::lock_guard<std::mutex> guard(lock); wait = stored >= enough; }
             if (wait) std::this_thread::sleep_for(std::chrono::milliseconds(2));
-            else api.run();
+            else turn();
         }
     });
 }

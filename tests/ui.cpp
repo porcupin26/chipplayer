@@ -79,6 +79,21 @@ void gameFiles() {
     CHECK(Shelf::isGame("Some Game.D64") && Shelf::isGame("a.nes") && !Shelf::isGame("a.sid") && !Shelf::isGame("nes"));
     CHECK(Shelf::isEmulator("vice_x64_libretro_android.so") && Shelf::isEmulator("gambatte_libretro.dll") && !Shelf::isEmulator("other_libretro.so") && !Shelf::isEmulator("vice_x64_libretro.txt"));
     CHECK(Shelf::plain("Last Game, The (Europe) [a]") == Shelf::plain("The Last_Game"));
+    std::string rest;
+    CHECK(Shelf::diskOf("Game (1991)(Firm)(Disk 2 of 3)[a]", rest) == 20 && rest == "Game (1991)(Firm)[a]");
+    CHECK(Shelf::diskOf("Game (Disk 1 Side B)", rest) == 11 && Shelf::diskOf("Game (Europe) (Side B)", rest) == 11 && Shelf::diskOf("Game (Disk B)", rest) == 20 && Shelf::diskOf("Game (Disk 12 of 13)", rest) == 120);
+    CHECK(Shelf::diskOf("Game (Disk Magazine)", rest) == 0 && Shelf::diskOf("Side by side", rest) == 0 && rest == "Side by side");
+    {
+        const auto at = std::filesystem::temp_directory_path() / ("chipplayer-shelf-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+        std::filesystem::create_directories(at / "more");
+        for (const char* f : {"Two (Side B).d64", "Two (Side A).d64", "Ten (Disk 10).d64", "Ten (Disk 2).d64", "Ten (Disk 1).d64", "One.d64", "more/Two (Side B).d64", "vice_x64_libretro.so"}) core::writeFile(at / f, "x", 1);
+        Shelf s;
+        s.open(at, {at});
+        const auto two = s.find("Two", "", "sid"), ten = s.find("Ten", "", "sid"), one = s.find("One", "", "sid");
+        CHECK(two.file.filename() == "Two (Side A).d64" && two.disks.size() == 2 && two.disks[1].filename() == "Two (Side B).d64" && two.disks[1].parent_path() == at);
+        CHECK(ten.disks.size() == 3 && ten.disks[2].filename() == "Ten (Disk 10).d64" && one && one.disks.empty());
+        std::filesystem::remove_all(at);
+    }
     mz_zip_archive z{};
     void* packed = nullptr;
     size_t size = 0;

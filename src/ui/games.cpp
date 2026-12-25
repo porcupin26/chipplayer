@@ -66,7 +66,20 @@ void App::startGame() {
     if (!match || machine.running()) return;
     resumeTune = player.playing();
     if (resumeTune) toggle();
-    if (!machine.load(match.core, match.file, gameSystem, 48000)) {
+    // Several disks go in as a list. An Amiga gets each in a drive of its own, so that most games need not ask.
+    const bool amiga = match.system == game::System::Amiga, several = match.disks.size() > 1;
+    auto file = match.file;
+    if (several) {
+        std::string list;
+        for (const auto& d : match.disks) list += core::toUtf8(std::filesystem::absolute(d)) + "\n";
+        const auto to = gameSystem / "disks.m3u";
+        if (core::writeFile(to, list.data(), list.size())) file = to;
+    }
+    manyDrives = amiga && several && match.disks.size() <= 4 && !oneDrive.count(match.name);
+    std::map<std::string, std::string> wishes;
+    if (amiga) wishes["puae_floppy_multidrive"] = manyDrives ? "enabled" : "disabled";
+    if (match.system == game::System::C64) wishes["vice_floppy_multidrive"] = "disabled"; // no game looks there
+    if (!machine.load(match.core, file, gameSystem, 48000, wishes)) {
         say(machine.error());
         if (resumeTune) toggle();
         return;
@@ -163,6 +176,17 @@ void App::setUp(bool on) {
     if (on) { setupPage = 0; pausedBefore = machine.isPaused(); }
     machine.pause(on || pausedBefore);
     touchUp();
+}
+
+void App::otherDrives() {
+    if (manyDrives) oneDrive.insert(playing.name); else oneDrive.erase(playing.name);
+    save();
+    const bool resume = resumeTune;
+    match = playing;
+    closeGame(false);                           // a drive cannot be connected while it runs
+    startGame();
+    resumeTune = resume;
+    if (machine.running()) say(manyDrives ? "Started again, with a drive for each disk" : "Started again, with one drive");
 }
 
 void App::gameAway(bool away) {
@@ -264,12 +288,14 @@ void App::drawGameFrame(Canvas& c) {
     if (!gameFills()) c.frame(a, 3, theme().edge);
     if (settingUp) { drawSetup(c); return; }
     const bool computer = computerGame(), upright = shape == Shape::Tall;
-    struct Entry { const char* label; std::function<void()> action; bool on; };
+    struct Entry { std::string label; std::function<void()> action; bool on; };
     std::vector<Entry> all = {{"FAST", [this] { machine.hurry(!machine.hurries()); }, machine.hurries()},
                               {"PAUSE", [this] { machine.pause(!machine.isPaused()); }, machine.isPaused()}};
     if (computer) all.push_back({upright ? "SWAP" : "SWAP JOY", [this] { letGo(); controls.swapped = !controls.swapped; }, controls.swapped});
+    if (const int n = machine.disks(); n > 1) all.push_back({"DISK " + std::to_string(machine.disk() + 1) + "/" + std::to_string(n), [this, n] { machine.insert((machine.disk() + 1) % n); }, false});
     all.push_back({"KEYS", [this] { setUp(true); }, false});
-    if (gameLarge || !gameFills()) all.push_back({gameLarge ? "SMALL" : "LARGE", [this] { letGo(); gameLarge = !gameLarge; }, false});
+    if (gameLarge || (!gameFills() && !(upright && machine.disks() > 1))) all.push_back( // a phone has no room for all of them
+        {gameLarge ? "SMALL" : "LARGE", [this] { letGo(); gameLarge = !gameLarge; }, false});
     all.push_back({"CLOSE", [this] { closeGame(true); }, false});
     const double gap = 5, h = big ? 32 : 24, n = double(all.size()), w = upright ? (a.w - 12 - gap * (n - 1)) / n : 74;
     double x = a.right() - 6 - n * w - (n - 1) * gap;
@@ -283,17 +309,22 @@ void App::drawSetup(Canvas& c) {
     const bool computer = computerGame(), upright = shape == Shape::Tall;
     const auto& groups = game::Controls::groups(computer);
     const size_t count = playing.system == game::System::GameBoy ? 1 : groups.size(); // it is for one
+    const bool drives = playing.system == game::System::Amiga && playing.disks.size() > 1 && playing.disks.size() <= 4;
     setupPage = std::min(setupPage, int(count) - 1);
     const double h = big ? 32 : 26, gap = 6;
     const double tabW = upright ? (a.w - gap * double(count - 1)) / double(count) : 92;
     for (size_t i = 0; i < count; ++i) button(c, {a.x + double(i) * (tabW + gap), a.y, tabW, h}, groups[i].title, [this, i] { setupPage = int(i); asked = -1; }, setupPage == int(i));
     const double foot = upright ? a.bottom() - h : a.y;
+    if (drives) {                               // some games do not start with more than one drive
+        const Rect r{upright ? a.x : a.right() - 3 * 74 - 2 * gap - 30, foot - (upright ? h + gap : 0), upright ? a.w : 104, h};
+        button(c, r, upright ? manyDrives ? "Each disk in its own drive: tap for one drive" : "One drive: tap for a drive for each disk" : manyDrives ? "ONE DRIVE" : "MORE DRIVES", [this] { otherDrives(); });
+    }
     button(c, {a.right() - 2 * 74 - gap, foot, 74, h}, "RESET", [this, computer] { controls.usual(computer); asked = -1; save(); });
     button(c, {a.right() - 74, foot, 74, h}, "DONE", [this] { setUp(false); });
     if (upright) c.text({a.x, foot, a.w - 160, h}, asked < 0 ? "Tap a field to change it" : askedKey ? "Now press a key" : "Now press a button", 11.5, 0xb5aa94);
     const auto& rows = groups[size_t(setupPage)].rows;
     const size_t columns = upright || rows.size() < 6 ? 1 : 2, each = (rows.size() + columns - 1) / columns;
-    const double top = a.y + h + 8, room = (upright ? foot - 8 : a.bottom()) - top - 20, step = std::min(big ? 40. : 32., room / double(each));
+    const double top = a.y + h + 8, room = (upright ? foot - 8 - (drives ? h + gap : 0) : a.bottom()) - top - 20, step = std::min(big ? 40. : 32., room / double(each));
     const double colW = std::min(460., (a.w - 20 * double(columns - 1)) / double(columns)), label = 84, field = (colW - label - gap) / 2;
     for (size_t k = 0; k < columns; ++k) {
         const double x = a.x + double(k) * (colW + 20);

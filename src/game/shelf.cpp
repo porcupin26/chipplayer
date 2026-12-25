@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cstdint>
+#include <cstdlib>
 
 namespace game {
 namespace {
@@ -49,6 +50,31 @@ bool Shelf::unzip(const std::vector<uint8_t>& zip, std::string& name, std::vecto
     return found;
 }
 
+int Shelf::diskOf(const std::string& name, std::string& rest) {
+    rest = name;
+    int disk = 0, side = 0;
+    for (const char* word : {"disk ", "disc ", "side "}) {
+        const auto s = core::lower(rest);
+        const auto at = s.find("(" + std::string(word)), end = s.find(')', at == std::string::npos ? 0 : at);
+        if (at == std::string::npos || end == std::string::npos) continue;
+        const auto inside = s.substr(at + 1, end - at - 1);    // disk 1 of 2, disk 1 side b, side a
+        const auto number = [&](size_t from) {
+            const char c = from < inside.size() ? inside[from] : ' ';
+            if (std::isdigit(static_cast<unsigned char>(c))) return std::atoi(inside.c_str() + from);
+            return c >= 'a' && c <= 'j' && (from + 1 == inside.size() || inside[from + 1] == ' ') ? c - 'a' + 1 : 0;
+        };
+        const int n = number(5);
+        if (!n) continue;
+        if (word[0] == 's') side = n;
+        else {
+            disk = n;
+            if (const auto other = inside.find("side "); other != std::string::npos) side = number(other + 5);
+        }
+        rest.erase(at, end - at + 1);
+    }
+    return disk || side ? std::max(disk, 1) * 10 + std::max(side - 1, 0) : 0;
+}
+
 std::string Shelf::plain(const std::string& name) {
     std::string s = core::lower(name.substr(0, name.find_first_of("([")));
     for (auto& c : s) if (c == '_') c = ' ';
@@ -64,6 +90,7 @@ void Shelf::open(const std::filesystem::path& where, const std::vector<std::file
     count = 0;
     cores = emulators;
     std::error_code e;
+    std::map<std::string, std::map<int, std::filesystem::path>> sets; // disks that belong together, by folder and what else their names say
     using Walk = std::filesystem::recursive_directory_iterator;
     for (Walk i(where, std::filesystem::directory_options::skip_permission_denied, e), end; !e && i != end && !(stop && *stop); i.increment(e)) {
         if (!i->is_regular_file(e)) continue;
@@ -73,10 +100,20 @@ void Shelf::open(const std::filesystem::path& where, const std::vector<std::file
             const auto name = core::toUtf8(i->path().stem());
             // Of several, the plainest name is most likely the game as it was sold; and programs start faster than disks.
             const int rank = int(name.size()) + (type == "tap" || type == "tzx" ? 100 : 0);
+            std::string rest;
+            const int disk = diskOf(name, rest);
+            if (disk) sets[core::toUtf8(i->path().parent_path() / core::pathFromUtf8(rest)) + "." + type].emplace(disk, i->path());
             auto& g = games[k.system][plain(name)];
             if (g.file.empty()) ++count;
-            if (g.file.empty() || rank < g.rank) g = {i->path(), name, rank};
+            const int late = disk > 10 ? 1000 * disk : 0; // the first disk stands for the game
+            if (g.file.empty() || rank + late < g.rank) g = {i->path(), name, rank + late, {}};
         }
+    }
+    for (auto& system : games) for (auto& [plainName, g] : system.second) {
+        std::string rest;
+        if (!diskOf(g.name, rest)) continue;
+        const auto& set = sets[core::toUtf8(g.file.parent_path() / core::pathFromUtf8(rest)) + "." + ending(g.file)];
+        if (set.size() > 1) for (const auto& [n, file] : set) g.disks.push_back(file);
     }
 }
 
@@ -95,7 +132,7 @@ Found Shelf::find(const std::string& title, const std::string& fileName, const s
         for (const auto& given : {title, core::toUtf8(core::pathFromUtf8(fileName).stem())}) {
             const auto name = plain(given);
             if (name.size() < 3) continue;
-            if (const auto g = shelf->second.find(name); g != shelf->second.end()) return {k.system, g->second.file, core, g->second.name};
+            if (const auto g = shelf->second.find(name); g != shelf->second.end()) return {k.system, g->second.file, core, g->second.name, g->second.disks};
         }
         return {};
     }

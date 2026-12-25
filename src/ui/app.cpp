@@ -78,6 +78,7 @@ void App::loadSettings() {
     skipShort = j["skipShort"].truth(true);
 #ifdef CHIPPLAYER_GAMES
     controls.load(j["gameKeys"]);
+    for (const auto& name : j["oneDrive"].items) if (!name.text().empty() && oneDrive.size() < 1000) oneDrive.insert(name.text());
 #endif
     address = net::normalBase(j["server"].text());
     secret = token = j["serverToken"].text();
@@ -99,6 +100,9 @@ void App::save() {
     if (library.empty()) j.set("folder", core::toUtf8(folder));
 #ifdef CHIPPLAYER_GAMES
     j.set("gameKeys", controls.save());
+    auto one = core::Json::array();
+    for (const auto& name : oneDrive) one.items.push_back(name);
+    j.set("oneDrive", one);
 #endif
     const auto text = j.dump();
     if (!core::writeFile(settingsFile, text.data(), text.size())) return;
