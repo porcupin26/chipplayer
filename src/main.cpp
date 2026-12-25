@@ -321,6 +321,7 @@ int main(int argc, char** argv) {
         Sticks sticks;
 #ifdef __ANDROID__
         SDL_AudioStream* gameStream = nullptr;
+        bool wide = false;                       // a game has the whole screen
 #endif
 #endif
         double nextFrame = 0, repaint = 0;       // the first pictures after a return may get lost, so there are more for a second
@@ -440,6 +441,7 @@ int main(int argc, char** argv) {
 #ifdef __ANDROID__
 #ifdef CHIPPLAYER_GAMES
             app.gameAway(!visible);
+            if (app.gameWide() != wide) { wide = !wide; SDL_SetWindowFullscreen(platform.window, wide); moved = true; repaint = seconds() + 1; }
             if (app.gaming() != (gameStream != nullptr)) {
                 if (gameStream) { SDL_DestroyAudioStream(gameStream); gameStream = nullptr; }
                 else {
@@ -491,6 +493,9 @@ int main(int argc, char** argv) {
                     const double d = density();
                     usable = {std::floor(safe.x * d), std::floor(safe.y * d), std::min(std::floor(safe.w * d), double(pw)), std::min(std::floor(safe.h * d), double(ph))};
                 }
+#ifdef CHIPPLAYER_GAMES
+                if (app.gameWide() && pw > ph) usable = {0, 0, double(pw), double(ph)}; // a game may have the corners, too
+#endif
                 if (touch && ph > pw) { usable.x = 0; usable.w = pw; } // at the sides there are only the strips for gestures
                 const int uw = std::max(1, int(usable.w)), uh = std::max(1, int(usable.h));
                 app.resize(uw, uh, std::max(.5f, SDL_GetWindowDisplayScale(platform.window)));

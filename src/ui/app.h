@@ -134,6 +134,7 @@ public:
     void gameMouseMoved(double dx, double dy); // pixels
     void gameText(const std::string&);
     void keyboardGone() { typeInGame(false); }          // the system has put it away
+    bool gameWide() const { return gaming() && touchScreen && shape == Shape::Short; } // it wants the whole screen, without the phone's bars
     void gameAway(bool);                // nobody looks, so the game waits
     bool keepGame(const std::string& name, const std::vector<uint8_t>& file); // a game, an emulator, or a ZIP file with one. False: none of these.
     game::Controls controls;
@@ -239,6 +240,7 @@ private:
         enum { keyboard = -2, leftButton = -3, rightButton = -4 };
         struct Pad { Rect area; int pad; const char* label; bool round; };
         Rect stick, picture;
+        bool sides = false;                     // on a phone on its side: the picture from top to bottom, everything else beside it
         std::vector<Pad> pads;
     };
     TouchPads touchPads() const;

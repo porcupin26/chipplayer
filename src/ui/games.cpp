@@ -79,6 +79,7 @@ void App::startGame() {
     std::map<std::string, std::string> wishes;
     if (amiga) wishes["puae_floppy_multidrive"] = manyDrives ? "enabled" : "disabled";
     if (match.system == game::System::C64) wishes["vice_floppy_multidrive"] = "disabled"; // no game looks there
+    wishes["vice_crop"] = wishes["puae_crop"] = "auto"; // most games leave the border empty
     if (!machine.load(match.core, file, gameSystem, 48000, wishes)) {
         say(machine.error());
         if (resumeTune) toggle();
@@ -211,6 +212,28 @@ App::TouchPads App::touchPads() const {
     } else strip = {{Select, "SELECT"}, {Start, "START"}};
     const bool more = playing.system == System::Snes || playing.system == System::MegaDrive;
     const double pad = upright ? 146 : 132;
+    constexpr double edge = 20, side = 142;      // of the screen, where a phone takes a finger for its own; and what the buttons get
+    t.sides = touchScreen && shape == Shape::Short && a.w - 2 * side >= a.h * 1.1;
+    if (t.sides) {
+        t.picture = {a.x + side, a.y, a.w - 2 * side, a.h};
+        t.stick = {a.x + edge - 8, a.bottom() - 8 - pad, pad, pad};
+        const double right = a.right() - edge, y = t.stick.y + pad / 2;
+        const auto round = [&](int what, const char* label, double cx, double cy, double d) { t.pads.push_back({{cx - d / 2, cy - d / 2, d, d}, what, label, true}); };
+        if (computer) round(B, "FIRE", right - 52, y + 8, 100);
+        else if (more) {
+            round(B, "B", right - 60, y + 42, 46); round(A, "A", right - 20, y + 4, 46); round(Y, "Y", right - 98, y + 4, 46); round(X, "X", right - 60, y - 34, 46);
+            if (playing.system == System::Snes) { round(L, "L", right - 100, y - 48, 34); round(R, "R", right - 18, y - 48, 34); }
+        } else { round(B, "B", right - 90, y + 22, 58); round(A, "A", right - 26, y - 14, 58); }
+        // The keys two and two, below the two rows of the menu; the first half on the left
+        const double w = (side - edge - 6) / 2, h = 30, top = a.y + 8 + 2 * (h + 5) + 8;
+        const size_t half = (strip.size() + 1) / 2;
+        for (size_t i = 0; i < strip.size(); ++i) {
+            const size_t n = i % half;
+            const double x = i < half ? a.x + edge - 4 : a.right() - side + 10;
+            t.pads.push_back({{x + double(n % 2) * (w + 5), top + double(n / 2) * (h + 5), w, h}, strip[i].first, strip[i].second, false});
+        }
+        return t;
+    }
     t.stick = {a.x + 10, bottom - pad, pad, pad};
     // The buttons, on the right
     const double x = a.right() - 12, y = bottom - pad / 2, size = 58;
@@ -311,6 +334,19 @@ void App::drawGameFrame(Canvas& c) {
     if (gameLarge || (!gameFills() && !(upright && machine.disks() > 1))) all.push_back( // a phone has no room for all of them
         {gameLarge ? "SMALL" : "LARGE", [this] { letGo(); gameLarge = !gameLarge; }, false});
     all.push_back({"CLOSE", [this] { closeGame(true); }, false});
+    if (touchPads().sides && touchScreen) {      // four on the left and the rest on the right, beside the picture
+        const double w = 58, h = 30, left = a.x + 16, right = a.right() - 142 + 10;
+        size_t onLeft = 0, onRight = 0;
+        for (auto& e : all) {
+            const bool there = e.label == "KEYS" || e.label == "CLOSE" || e.label[0] == '2';
+            size_t& n = there ? onRight : onLeft;
+            const Rect r{(there ? right : left) + double(n % 2) * (w + 5), a.y + 8 + double(n / 2) * (h + 5), w, h};
+            ++n;
+            button(c, r, "", std::move(e.action), e.on);
+            c.text({r.x - 4, r.y, r.w + 8, r.h}, e.label, std::clamp(11. * (w - 6) / std::max(1., Canvas::textWidth(e.label, 11, Font::Bold)), 7.5, 11.), e.on ? 0x1a1714 : 0xeee4cc, Font::Bold, Align::Center);
+        }
+        return;
+    }
     const double gap = 5, h = big ? 32 : 24, n = double(all.size()), w = upright ? (a.w - 12 - gap * (n - 1)) / n : 74;
     double x = a.right() - 6 - n * w - (n - 1) * gap;
     if (!upright) c.text({a.x + 10, a.y + 6, x - a.x - 16, h}, playing.name, 14, 0xeee4cc, Font::Bold);
@@ -394,7 +430,7 @@ void App::drawGame(Canvas& c) {
     const double u = c.scale(), roomW = r.w * u, roomH = r.h * u;
     double h = roomH, w = h * p.aspect;
     if (w > roomW) { w = roomW; h = w / p.aspect; }
-    if (const double whole = std::floor(h / p.h) * p.h; whole > h * .8) { w *= whole / h; h = whole; } // lines of the same height
+    if (const double whole = std::floor(h / p.h) * p.h; whole > h * .8 && !(touchScreen && h / p.h > 3)) { w *= whole / h; h = whole; } // lines of the same height
     const int pw = std::max(1, int(w)), ph = std::max(1, int(h));
     const int x0 = int(r.x * u + (roomW - pw) / 2), y0 = int(r.y * u + (roomH - ph) / 2);
     std::vector<int> from(size_t(pw), 0);
