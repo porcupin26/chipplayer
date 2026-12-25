@@ -11,7 +11,8 @@
 
 EM_JS(void, page_typing, (int on, const char* text, int secret, double x, double y, double w, double h), { Module.page.typing(on, UTF8ToString(text), secret, x, y, w, h); });
 EM_JS(void, page_keep, (const char* settings), { Module.page.keep(UTF8ToString(settings)); });
-EM_JS(void, page_playing, (int on, const char* title), { if (Module.page.playing) Module.page.playing(on, UTF8ToString(title)); });
+EM_JS(void, page_playing, (int on, const char* title, const char* file), { if (Module.page.playing) Module.page.playing(on, UTF8ToString(title), UTF8ToString(file)); });
+EM_JS(void, page_accept, (), { if (Module.page.accept) Module.page.accept(); });
 EM_JS(void, page_open_files, (), { if (Module.page.openFiles) Module.page.openFiles(); });
 EM_JS(void, page_about, (), { if (Module.page.about) Module.page.about(); });
 EM_JS(void, page_report, (), { if (Module.page.report) Module.page.report(); });
@@ -24,6 +25,8 @@ struct Ring { std::atomic<uint32_t> written{0}, read{0}; float samples[2 * ringS
 const std::filesystem::path settingsFile = "/settings.json", library = "/tunes";
 enum Kind { Television, Desk, Touch };
 
+player::Player* tunes = nullptr;
+
 struct Page final : ui::Platform {
     ui::App* app = nullptr;
     int kind = Television;
@@ -35,10 +38,9 @@ struct Page final : ui::Platform {
     void openFiles() override { page_open_files(); }
     void typing(bool on, ui::Rect r, Text text) override { page_typing(on, app && on ? app->text().c_str() : "", text == Text::Secret, r.x, r.y, r.w, r.h); }
     std::string clipboard() override { return {}; }
-    void playing(bool on, const std::string& title) override { page_playing(on, title.c_str()); }
+    void playing(bool on, const std::string& title) override { page_playing(on, title.c_str(), tunes && tunes->source() ? tunes->source()->name.c_str() : ""); }
 };
 Page page;
-player::Player* tunes = nullptr;
 std::string saved;
 
 void sound(int ahead) {
@@ -82,6 +84,9 @@ EMSCRIPTEN_KEEPALIVE int app_key(int key) {
     return 1;
 }
 EMSCRIPTEN_KEEPALIVE void app_play(int on) { if (tunes->playing() != bool(on)) page.app->remote(ui::Key::Space); }
+// Experimental, see game.js: a button beside those of the player, and the room for a game in pixels of the canvas.
+EMSCRIPTEN_KEEPALIVE void app_offer(const char* label) { if (*label) page.app->offer(label, page_accept); else page.app->offer(""); }
+EMSCRIPTEN_KEEPALIVE double app_stage(int what) { const auto r = page.app->stage(); return (what == 0 ? r.x : what == 1 ? r.y : what == 2 ? r.w : r.h) * page.app->scale(); }
 EMSCRIPTEN_KEEPALIVE void app_seek(double by) { tunes->seek(tunes->position() + by); }
 EMSCRIPTEN_KEEPALIVE void app_text(const char* text, int done) {
     page.app->fill(text);

@@ -1,0 +1,35 @@
+#game button { font: bold 12px system-ui, sans-serif; color: #eee4cc; background: linear-gradient(#4a443c, #38332c); border: 1px solid #5a5348; border-radius: 3px; touch-action: none; user-select: none; }
+#game { display: none; position: fixed; background: #000; border: 1px solid #5a5348; border-radius: 3px; box-sizing: border-box; flex-direction: column; }
+#game.on { display: flex; }
+#game.large { inset: 0 !important; width: auto !important; height: auto !important; z-index: 5; }
+#game header { display: flex; gap: 6px; padding: 6px 6px 6px 10px; align-items: center; }
+#game header b { flex: 1; font: bold 14px system-ui, sans-serif; color: #eee4cc; }
+#game header button { min-width: 76px; height: 26px; }
+#game header button.on { background: #94d995; color: #1a1714; }
+#game main { flex: 1; min-height: 0; margin: 0 8px 8px; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+#game canvas { position: static; display: block; image-rendering: pixelated; }
+#game main { position: relative; }
+#game .keys { display: none; position: absolute; inset: 0; margin: auto; width: min(760px, 100%); height: fit-content; max-height: 100%; overflow: auto; box-sizing: border-box; padding: 16px; background: #2b2722; border: 1px solid #5a5348; border-radius: 3px; font: 13px system-ui, sans-serif; color: #b5aa94; }
+#game.choosing .keys { display: block; }
+#game .sets { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 18px 24px; align-items: start; }
+#game .sets div { display: grid; grid-template-columns: 92px 1fr 1fr; gap: 5px 8px; align-items: center; }
+#game .sets i { padding-bottom: 2px; }
+#game .keys i { font-style: normal; } #game .keys b { color: #eee4cc; }
+#game .keys button { min-height: 28px; padding: 4px 10px; } #game .keys button.on { background: #94d995; color: #1a1714; }
+#game .keys .foot { position: sticky; bottom: -16px; margin: 0 -16px -16px; padding: 10px 16px; background: #2b2722; display: flex; justify-content: flex-end; gap: 8px; }
+#game .pads { display: none; }
+#game[data-kind=c64] [data-on=console], #game[data-kind=console] [data-on=c64] { display: none; }
+@media (max-width: 900px) {
+  #game header { flex-wrap: wrap; } #game header b { flex: 1 0 100%; } #game header button { flex: 1; width: auto; } }
+@media (pointer: coarse) {
+  #game .pads { display: flex; justify-content: space-between; padding: 12px; margin-top: auto; }
+  #game .cross { display: grid; grid-template-columns: repeat(3, 52px); grid-template-rows: repeat(3, 52px); }
+  #game .cross button:nth-child(1) { grid-area: 1 / 2; } #game .cross button:nth-child(2) { grid-area: 2 / 1; } #game .cross button:nth-child(3) { grid-area: 2 / 3; } #game .cross button:nth-child(4) { grid-area: 3 / 2; }
+  #game .fire { display: flex; gap: 10px; align-items: end; } #game .fire button { width: 60px; height: 60px; border-radius: 30px; }
+}
+@media (pointer: coarse) and (orientation: landscape) { /* beside the picture, where there is room */
+  #game header { flex-wrap: nowrap; padding: 4px 6px; } #game header b { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; } #game header button { flex: none; min-width: 64px; }
+  #game .pads { position: absolute; left: 0; right: 0; bottom: 0; pointer-events: none; } #game .pads button { pointer-events: auto; }
+  #game .fire { flex-direction: column; gap: 6px; } #game .fire button { width: 54px; height: 54px; }
+  #game.choosing .pads { display: none; }
+}

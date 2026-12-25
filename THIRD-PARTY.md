@@ -18,6 +18,7 @@
 | The Super Nintendo's sound processor from [Game Music Emu](https://github.com/libgme/game-music-emu) | git 579fc3b, only that, modified | LGPL-2.1-or-later | SPC tunes |
 | miniz, minimp3, stb_vorbis | as in OpenMPT | MIT, CC0, MIT or public domain | Compressed samples in modules |
 | [stb_truetype](https://github.com/nothings/stb) | 1.28 | MIT or public domain | Text |
+| [libretro.h](https://github.com/libretro/libretro-common) | as in RetroArch | MIT | How to speak with an emulator; only in builds with games, which no release is |
 | [DejaVu fonts](https://dejavu-fonts.github.io) | subsets | Bitstream Vera licence | Text |
 
 libresidfp, libsidplayfp, UADE, OpenMPT, libxmp and Hively are here as [SidReaper](https://github.com/porcupin26/SidReaper) and [PaulaReaper](https://github.com/porcupin26/PaulaReaper) use them, and so are parts of the player's own code. Changes are marked "SidReaper change", "PaulaReaper change" or "ChipPlayer change" in the source.

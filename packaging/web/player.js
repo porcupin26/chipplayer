@@ -34,7 +34,9 @@
       field.value = text;
       field.focus();
     },
-    playing(on, title) {
+    title: '', file: '', on: false,
+    playing(on, title, file) {
+      page.title = title; page.file = file; page.on = !!on;
       document.title = title ? title + ' \u00b7 ChipPlayer' : 'ChipPlayer';
       if ('mediaSession' in navigator) {
         if (title) navigator.mediaSession.metadata = new MediaMetadata({ title, artist: 'ChipPlayer' });
@@ -172,4 +174,8 @@
   files.addEventListener('change', () => { if (files.files.length) add([...files.files]); files.value = ''; });
   addEventListener('dragover', (e) => e.preventDefault());
   addEventListener('drop', (e) => { e.preventDefault(); if (e.dataTransfer.files.length) { wake(); add([...e.dataTransfer.files]); } });
+
+  // Experimental: only a page that brings game.js has games.
+  if (typeof ChipGames !== 'undefined') window.chipGames = await ChipGames.offer({ audio, title: () => page.title, file: () => page.file, playing: () => page.on, play: (on) => player._app_play(on ? 1 : 0),
+    offer: (label, action) => { page.accept = action; player.ccall('app_offer', null, ['string'], [label]); }, stage: () => [0, 1, 2, 3].map((i) => player._app_stage(i) / ratio) });
 })();

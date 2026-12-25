@@ -97,11 +97,27 @@ std::vector<std::filesystem::path> take(const std::vector<std::string>& files, [
 }
 
 #ifndef __ANDROID__
+#ifdef CHIPPLAYER_GAMES
+std::atomic<game::Machine*> machine{nullptr};
+unsigned gameCode(SDL_Keycode k) {              // libretro and SDL agree about everything that is a character
+    switch (k) {
+    case SDLK_UP: return 273; case SDLK_DOWN: return 274; case SDLK_RIGHT: return 275; case SDLK_LEFT: return 276;
+    case SDLK_LCTRL: return 306; case SDLK_RCTRL: return 305; case SDLK_LSHIFT: return 304; case SDLK_RSHIFT: return 303; case SDLK_LALT: return 308;
+    default: return k >= SDLK_F1 && k <= SDLK_F12 ? 282 + unsigned(k - SDLK_F1) : k < 128 ? unsigned(k) : 0;
+    }
+}
+#endif
 void SDLCALL sound(void* user, SDL_AudioStream* stream, int more, int) {
     auto& player = *static_cast<player::Player*>(user);
     float buffer[2 * 1024];
     for (int frames = more / int(2 * sizeof(float)); frames > 0;) {
         const int n = std::min(frames, 1024);
+#ifdef CHIPPLAYER_GAMES
+        if (auto* m = machine.load(); m && m->running()) {
+            m->render(buffer, n);
+            for (int i = 0; i < 2 * n; ++i) buffer[i] *= float(player.settings().volume);
+        } else
+#endif
         player.render(buffer, n);
         SDL_PutAudioStreamData(stream, buffer, n * int(2 * sizeof(float)));
         frames -= n;
@@ -166,6 +182,15 @@ int main(int argc, char** argv) {
 #else
         ui::App app(platform, player, home / "settings.json", platform.library, touch);
         if (!soundError.empty()) app.say(soundError);
+#ifdef CHIPPLAYER_GAMES
+        if (const char* games = SDL_getenv("CHIPPLAYER_GAMES"), *cores = SDL_getenv("CHIPPLAYER_CORES"); games && cores) {
+            const auto system = home / "firmware";
+            std::error_code e;
+            std::filesystem::create_directories(system, e);
+            app.setGames(core::pathFromUtf8(games), core::pathFromUtf8(cores), system);
+        }
+        machine = &app.machine;
+#endif
 #endif
         std::vector<std::filesystem::path> given;
 #ifndef __ANDROID__
@@ -212,6 +237,12 @@ int main(int argc, char** argv) {
                 }
 #endif
                 const auto at = [&](float x, float y) { return ui::Point{x * density() - usable.x, y * density() - usable.y}; };
+#ifdef CHIPPLAYER_GAMES
+                if ((e.type == SDL_EVENT_KEY_DOWN || e.type == SDL_EVENT_KEY_UP) && app.gaming()) {
+                    if (!e.key.repeat) app.gameKey(gameCode(e.key.key), e.type == SDL_EVENT_KEY_DOWN, e.key.key < 128 ? e.key.key : 0);
+                    continue;
+                }
+#endif
                 switch (e.type) {
                 case SDL_EVENT_QUIT: going = false; break;
                 case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED: case SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED: case SDL_EVENT_WINDOW_SAFE_AREA_CHANGED: case SDL_EVENT_WINDOW_EXPOSED: moved = true; break;
@@ -324,6 +355,11 @@ int main(int argc, char** argv) {
         engine.attach(nullptr);
 #else
         platform.playing(false, "");
+#endif
+#ifdef CHIPPLAYER_GAMES
+        if (stream) SDL_LockAudioStream(stream); // the sound must not ask a machine that is gone
+        machine = nullptr;
+        if (stream) SDL_UnlockAudioStream(stream);
 #endif
         if (texture) SDL_DestroyTexture(texture);
     }

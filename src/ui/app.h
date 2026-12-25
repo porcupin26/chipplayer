@@ -6,6 +6,10 @@
 #include "player/bundle.h"
 #include "player/player.h"
 #include "ui/canvas.h"
+#ifdef CHIPPLAYER_GAMES
+#include "game/machine.h"
+#include "game/shelf.h"
+#endif
 #include <functional>
 #include <string>
 #include <vector>
@@ -104,6 +108,20 @@ public:
     Canvas cover(int size);             // a picture of the machine that plays
     const std::filesystem::path& ownTunes() const { return library; }
     std::string serverAddress() const { return server.address(); }
+    // One more button beside those of the player, for something that goes with the tune. Without a label there is none.
+    void offer(std::string label, std::function<void()> action = {}) { if (label != offered || action) { offered = std::move(label); accept = std::move(action); touchUp(); } }
+    Rect stage() const;                 // where the voices and the notes are, for whatever is to be shown instead
+    double scale() const { return unit; }
+#ifdef CHIPPLAYER_GAMES
+    // Experimental, see games.cpp. The folders are the user's own; without them there are no games.
+    void setGames(const std::filesystem::path& games, const std::filesystem::path& cores, const std::filesystem::path& firmware);
+    bool gameFound() const { return bool(match); }
+    void startGame();
+    void closeGame(bool resume);
+    bool gaming() const { return machine.running(); }
+    bool gameKey(unsigned code, bool down, uint32_t character); // libretro's codes; false when no game runs
+    game::Machine machine;
+#endif
     std::string serverToken() const { return server.address().empty() ? "" : secret; }
 
 private:
@@ -180,7 +198,20 @@ private:
     player::View view;
     std::shared_ptr<const player::Song> shown;
     bool wasPlaying = false;
+    std::string offered;
+    std::function<void()> accept;
 
+#ifdef CHIPPLAYER_GAMES
+    game::Shelf shelf;
+    game::Found match, playing;                 // for the tune on show, and the one that runs
+    game::Machine::Picture gamePicture;
+    std::filesystem::path gameSystem;
+    bool gameLarge = false, resumeTune = false;
+    void matchGame();
+    Rect gameArea() const { return gameLarge ? Rect{0, 0, W, H} : stage(); }
+    void drawGameFrame(Canvas&);
+    void drawGame(Canvas&);
+#endif
     const Theme& theme() const;
     bool c64() const;
     bool arcade() const;

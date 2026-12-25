@@ -785,14 +785,15 @@ void App::drawRoll(Canvas& c) {
 
 // --- buttons at the bottom ----------------------------------------------------------------------------------------
 
-namespace { struct Places { Rect previous, play, next, less, more, song, repeat, time, line, total, volume; }; }
-static Places placesIn(Rect p, int shape, bool several) { // several: tunes in this song, which take two buttons to repeat
+namespace { struct Places { Rect previous, play, next, less, more, song, repeat, time, line, total, volume, extra; }; }
+static Places placesIn(Rect p, int shape, bool several, bool extra) { // several: tunes in this song, which take two buttons to repeat
     Places a;
     if (shape == 1) { // a phone upright: the line on top, the buttons below
         const double y = p.y + 38, h = 44, x = p.x + p.w / 2;
         a.time = {p.x + 8, p.y + 6, 40, 24};
         a.total = {p.right() - 48, p.y + 6, 40, 24};
-        a.line = {p.x + 54, p.y + 8, p.w - 108, 20};
+        if (extra) { a.extra = {p.right() - 92, p.y + 5, 86, 28}; a.total.x -= 90; }
+        a.line = {p.x + 54, p.y + 8, a.total.x - 6 - p.x - 54, 20};
         a.play = {x - 32, y, 64, h};
         a.previous = {x - 84, y, 46, h};
         a.next = {x + 38, y, 46, h};
@@ -813,7 +814,8 @@ static Places placesIn(Rect p, int shape, bool several) { // several: tunes in t
     a.previous = {p.x + 10, y, 38, h};
     a.play = {p.x + 52, y, 56, h};
     a.next = {p.x + 112, y, 38, h};
-    a.time = {p.x + 158, y, 42, h};
+    if (extra) a.extra = {p.x + 158, y, 92, h};
+    a.time = {p.x + (extra ? 256 : 158), y, 42, h};
     const double right = p.right() - 10;
     a.volume = {right - (shape == 0 ? 110 : 0), y, shape == 0 ? 110. : 0., h};
     const double wide = several ? (shape == 0 ? 104 : 92) : shape == 0 ? 66 : 58;
@@ -830,7 +832,7 @@ void App::drawTransport(Canvas& c) {
     const auto& t = theme();
     panel(c, transport);
     const bool several = shown && shown->songs > 1;
-    const auto a = placesIn(transport, int(shape), several);
+    const auto a = placesIn(transport, int(shape), several, !offered.empty());
     const Color ink = t.cream;
     const auto middle = [](Rect r) { return Point{r.x + r.w / 2, r.y + r.h / 2}; };
     button(c, a.previous, "", [this] { step(-1); });
@@ -846,6 +848,7 @@ void App::drawTransport(Canvas& c) {
     m = middle(a.play);
     if (on) for (double x : {-7., 2.}) c.fill({m.x + x, m.y - 8, 5, 16}, 0x1a1714);
     else c.polygon({{m.x - 6, m.y - 9}, {m.x - 6, m.y + 9}, {m.x + 9, m.y}}, ink);
+    if (!offered.empty()) button(c, a.extra, offered, [this] { if (const auto what = accept) what(); }, true, 0xf0a04b);
     if (!several) button(c, a.repeat, "REPEAT", [this] { repeat = repeat == Repeat::Off ? Repeat::Song : Repeat::Off; }, repeat != Repeat::Off, orange);
     else {
         const double w = (a.repeat.w - 3) / 2;
@@ -888,7 +891,7 @@ void App::drawTransport(Canvas& c) {
 
 void App::drawTransportLive(Canvas& c) {
     const auto& t = theme();
-    const auto a = placesIn(transport, int(shape), shown && shown->songs > 1);
+    const auto a = placesIn(transport, int(shape), shown && shown->songs > 1, !offered.empty());
     c.text(a.time, clockText(view.position), 12, t.cream, Font::Mono, Align::Center);
     const double y = a.line.y + a.line.h / 2;
     const Rect s{a.line.x, y - 4, a.line.w, 8};

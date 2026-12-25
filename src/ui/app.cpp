@@ -42,7 +42,12 @@ App::App(Platform& p, player::Player& pl, const fs::path& file, const fs::path& 
     if (!address.empty()) { server.configure(address, secret); server.connect(); }
     else { setup = true; address = App::usualServer; } // typed in already, but nobody is asked before CONNECT is pressed
 }
-App::~App() { save(); }
+App::~App() {
+#ifdef CHIPPLAYER_GAMES
+    closeGame(false);
+#endif
+    save();
+}
 
 const Theme& App::theme() const { return c64() ? breadbin : arcade() ? cabinet : workbench; }
 bool App::arcade() const { return shown && shown->machine == player::Machine::Arcade; }
@@ -113,6 +118,11 @@ void App::resize(int w, int h, double display) {
     base.resize(w, h, unit);
     screen.resize(w, h, unit);
     touchUp();
+}
+
+Rect App::stage() const {
+    if (shape == Shape::Wide) return {transport.x, header.bottom() + 8, transport.w, transport.y - 6 - header.bottom() - 8};
+    return {8, header.bottom() + 6, W - 16, transport.y - header.bottom() - 12};
 }
 
 void App::layout() {
@@ -205,6 +215,9 @@ bool App::tick(double now) {
         // More of the same tune changes only what is drawn all the time.
         const bool more = !other && shown->song == player.current()->song && shown->length == player.current()->length && shown->channels.size() == player.current()->channels.size() && shown->rate == player.current()->rate;
         shown = player.current();
+#ifdef CHIPPLAYER_GAMES
+        if (other) matchGame();
+#endif
         if (!more && dragging && held.tune) { dragging = undecided = false; target = -1; travelled = true; } // that was another tune
         if (shown && other) platform.playing(player.playing(), shown->title);
         if (!more) touchUp();
@@ -225,6 +238,9 @@ bool App::tick(double now) {
     } else if (!pressed) speed = 0;
 
     moving = player.playing() || player.loading() || server.listing() || server.fetching() || speed != 0;
+#ifdef CHIPPLAYER_GAMES
+    moving = moving || gaming();
+#endif
     return moving || dirty || nudged;
 }
 
@@ -472,6 +488,9 @@ void App::choose(int row) {
 
 void App::playItem(int index) {
     if (index < 0 || index >= int(queue.size())) return;
+#ifdef CHIPPLAYER_GAMES
+    closeGame(false);
+#endif
     at = index;
     passed = 0;
     const auto& item = queue[size_t(at)];
@@ -845,6 +864,9 @@ void App::drawBase(Canvas& c) {
     if (chipArea.w > 0) drawChip(c, false);
     if (stereoStrip.w > 0) drawStereoStrip(c);
     drawTransport(c);
+#ifdef CHIPPLAYER_GAMES
+    if (gaming()) drawGameFrame(c);
+#endif
 }
 void App::drawLive(Canvas& c) {
     c.clearClip();
@@ -854,6 +876,13 @@ void App::drawLive(Canvas& c) {
     if (rollArea.w > 0) drawRoll(c);
     drawTransportLive(c);
     c.clearClip();
+#ifdef CHIPPLAYER_GAMES
+    if (gaming()) {                             // it lies over the voices and the notes
+        const Rect a = gameArea();
+        for (int y = std::max(0, int(a.y * unit)); y < std::min(c.height(), int(a.bottom() * unit)); ++y) std::memcpy(c.pixels() + size_t(y) * size_t(c.width()) + int(a.x * unit), base.pixels() + size_t(y) * size_t(c.width()) + int(a.x * unit), size_t(std::min(int(a.w * unit), c.width() - int(a.x * unit))) * 4);
+        drawGame(c);
+    }
+#endif
     if (tv && focus == Field::None)
         if (const Rect r = cursorArea(); r.w > 0) { c.frame(r.inset(-3), 5, 0x000000, 2); c.frame(r.inset(-2), 5, 0xffffff, 2.5); }
 }
