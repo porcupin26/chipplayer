@@ -51,6 +51,15 @@ public class ChipPlayerActivity extends SDLActivity {
             a.requestPermissions(new String[] {Manifest.permission.POST_NOTIFICATIONS}, 1);
     }
 
+    /** A thumb on the stick at the edge is no swipe for going back. Called from src/main.cpp. */
+    public void keepEdges(boolean on) {
+        if (Build.VERSION.SDK_INT < 29) return;
+        runOnUiThread(() -> {
+            android.view.View v = getWindow().getDecorView();
+            v.setSystemGestureExclusionRects(on ? java.util.Collections.singletonList(new android.graphics.Rect(0, 0, 10000, 10000)) : java.util.Collections.emptyList());
+        });
+    }
+
     /** The name of a file that was picked, which also says what kind of tune it is. Called from src/main.cpp. */
     public String fileName(String uri) {
         Uri u = Uri.parse(uri);

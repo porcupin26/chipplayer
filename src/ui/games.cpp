@@ -216,8 +216,9 @@ App::TouchPads App::touchPads() const {
     t.sides = touchScreen && shape == Shape::Short && a.w - 2 * side >= a.h * 1.1;
     if (t.sides) {
         t.picture = {a.x + side, a.y, a.w - 2 * side, a.h};
-        t.stick = {a.x + edge - 8, a.bottom() - 8 - pad, pad, pad};
-        const double right = a.right() - edge, y = t.stick.y + pad / 2;
+        const double d = 122;
+        t.stick = {a.x + edge - 4, a.bottom() - 10 - d, d, d};
+        const double right = a.right() - edge, y = t.stick.y + d / 2;
         const auto round = [&](int what, const char* label, double cx, double cy, double d) { t.pads.push_back({{cx - d / 2, cy - d / 2, d, d}, what, label, true}); };
         if (computer) round(B, "FIRE", right - 52, y + 8, 100);
         else if (more) {

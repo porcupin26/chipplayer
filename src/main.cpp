@@ -80,6 +80,12 @@ std::string nameOf(const std::string& uri) { // the file's own name, which says 
 void Window::playing(bool, const std::string& title) { SDL_SetWindowTitle(window, title.empty() ? "ChipPlayer" : (title + " - ChipPlayer").c_str()); }
 #endif
 
+#if defined(CHIPPLAYER_GAMES) && defined(__ANDROID__)
+void keepEdges(bool on) {
+    withActivity([&](JNIEnv* env, jobject activity, jclass type) { if (auto m = env->GetMethodID(type, "keepEdges", "(Z)V")) env->CallVoidMethod(activity, m, jboolean(on)); });
+}
+#endif
+
 // Files picked on Android are lent for a moment, so they are copied into the player's own folder.
 std::vector<std::filesystem::path> take([[maybe_unused]] ui::App& app, const std::vector<std::string>& files, [[maybe_unused]] const std::filesystem::path& library, [[maybe_unused]] std::string& error) {
     std::vector<std::filesystem::path> paths;
@@ -441,7 +447,7 @@ int main(int argc, char** argv) {
 #ifdef __ANDROID__
 #ifdef CHIPPLAYER_GAMES
             app.gameAway(!visible);
-            if (app.gameWide() != wide) { wide = !wide; SDL_SetWindowFullscreen(platform.window, wide); moved = true; repaint = seconds() + 1; }
+            if (app.gameWide() != wide) { wide = !wide; SDL_SetWindowFullscreen(platform.window, wide); keepEdges(wide); moved = true; repaint = seconds() + 1; }
             if (app.gaming() != (gameStream != nullptr)) {
                 if (gameStream) { SDL_DestroyAudioStream(gameStream); gameStream = nullptr; }
                 else {
