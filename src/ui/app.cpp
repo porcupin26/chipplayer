@@ -170,6 +170,11 @@ void App::layout() {
         if (c64() && left > 300) { stereoStrip = {in.x, end - 36, in.w, 36}; end -= 42; }
         if (chip > 0) { chipArea = {in.x, end - chip, in.w, chip}; end -= chip + 6; }
         voicesArea = {in.x, in.y + 56, in.w, end - in.y - 56};
+        if (const double spare = voicesArea.h + 5 - channels() * 126.; spare > 0) { // a tablet: the voices have grown enough, so the rest is for the notes
+            voicesArea.h -= spare;
+            for (Rect* r : {&chipArea, &stereoStrip, &rollArea}) if (r->w > 0) r->y -= spare;
+            rollArea.h += spare;
+        }
         return;
     }
     header = {0, 0, W, 40};

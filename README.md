@@ -128,6 +128,7 @@ cmake -G Ninja -B build && cmake --build build && ctest --test-dir build
 - **Windows:** in an MSYS2 MINGW64 shell, or on Linux with `-DCMAKE_TOOLCHAIN_FILE=cmake/mingw.cmake`.
 - **macOS:** add `-DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"` for both processors, then `packaging/macos/pack.sh`.
 - **Android:** `cd android && ./gradlew assembleRelease`, with JDK 21 and NDK 29.
+- **iPhone and iPad** (a first version, on the branch `ios`): on a Mac with Xcode, `packaging/ios/build.sh simulator` or `packaging/ios/build.sh device`. The second makes an `.ipa` without a signature, so sign it with your own Apple account before you install it.
 
 ### Samsung TV app
 

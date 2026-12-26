@@ -18,7 +18,7 @@ if [ "$1" = tests ]; then ctest --test-dir build-ios-simulator -j 2 --output-on-
 xcrun simctl install "$d" "$app"
 shot() { xcrun simctl io "$d" screenshot "dist/$kind-$1.png" 2> /dev/null; }
 seen() {                                         # these machines are slow: waits until there is more than an empty screen, and a little longer
-  for _ in $(seq 30); do sleep 3; shot "$1"; [ "$(stat -f %z "dist/$kind-$1.png")" -lt 60000 ] || { sleep 4; shot "$1"; return; }; done
+  for _ in $(seq 30); do sleep 3; shot "$1"; [ "$(stat -f %z "dist/$kind-$1.png")" -lt 120000 ] || { sleep 4; shot "$1"; return; }; done
   echo "$1: nothing to see" >&2; return 1
 }
 start() { xcrun simctl terminate "$d" $id 2> /dev/null || true; xcrun simctl launch "$d" $id "$@"; }
