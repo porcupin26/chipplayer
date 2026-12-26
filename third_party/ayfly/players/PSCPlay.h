@@ -19,6 +19,21 @@ struct PSC_File
 #define PSC_OrnamentsPointer (header->PSC_OrnamentsPointer0 | (header->PSC_OrnamentsPointer1 << 8))
 #define PSC_SamplesPointers(x) ay_sys_getword((const unsigned char *)header->PSC_SamplesPointers0 + (x) * 2)
 
+// ChipPlayer: up to version 1.02 the places of samples and ornaments count from the start of the file, later from the start of the data
+bool PSC_Old(const Bytes& m)
+{
+    if(m[0] != 'P' || m[1] != 'S' || m[2] != 'C' || m[4] != 'V' || m[5] < '0' || m[5] > '9' || m[6] != '.' || m[7] < '0' || m[7] > '9' || m[8] < '0' || m[8] > '9')
+        return false;
+    const int version = (m[5] - '0') * 100 + (m[7] - '0') * 10 + m[8] - '0';
+    return version > 0 && version < 103;
+}
+unsigned short PSC_Sample(const Bytes& m, int n) { return ay_sys_getword(&m[0x4c + n * 2]) + (PSC_Old(m) ? 0 : 0x4c); }
+unsigned short PSC_Ornament(const Bytes& m, int n)
+{
+    const unsigned short table = ay_sys_getword(&m[0x4a]);
+    return ay_sys_getword(&m[table + n * 2]) + (PSC_Old(m) ? 0 : table);
+}
+
 struct PSC_Channel_Parameters
 {
     unsigned char num;
@@ -69,10 +84,10 @@ void PSC_Init(AYSongInfo &info)
     PSC_B.num = 1;
     PSC_C.num = 2;
 
-    PSC_A.SamplePointer = PSC_SamplesPointers(0) + 0x4c;
+    PSC_A.SamplePointer = PSC_Sample(module, 0);
     PSC_B.SamplePointer = PSC_A.SamplePointer;
     PSC_C.SamplePointer = PSC_A.SamplePointer;
-    PSC_A.OrnamentPointer = ay_sys_getword(&module[PSC_OrnamentsPointer]) + PSC_OrnamentsPointer;
+    PSC_A.OrnamentPointer = PSC_Ornament(module, 0);
     PSC_B.OrnamentPointer = PSC_A.OrnamentPointer;
     PSC_C.OrnamentPointer = PSC_A.OrnamentPointer;
 
@@ -120,12 +135,12 @@ void PSC_PatternInterpreter(AYSongInfo &info, PSC_Channel_Parameters &chan)
         else if(val >= 0xa0 && val <= 0xbf)
         {
             //chan.OrnamentPointer = (*(unsigned short *) &module[PSC_OrnamentsPointer + (val - 0xa0) * 2]) +PSC_OrnamentsPointer;
-            chan.OrnamentPointer = ay_sys_getword(&module[PSC_OrnamentsPointer + (val - 0xa0) * 2]) + PSC_OrnamentsPointer;
+            chan.OrnamentPointer = PSC_Ornament(module, val - 0xa0);
         }
         else if(val >= 0x7e && val <= 0x9f)
         {
             if(val >= 0x80)
-                chan.SamplePointer = PSC_SamplesPointers(val - 0x80) + 0x4c;
+                chan.SamplePointer = PSC_Sample(module, val - 0x80);
         }
         else if(val == 0x6b)
         {

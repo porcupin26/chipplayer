@@ -308,6 +308,23 @@ inline std::vector<uint8_t> stc() {
     point(patterns + 5); v.insert(v.end(), {0xe0, 0x80, 255});
     return v;
 }
+// Pro Sound Creator: up to version 1.02 the places of samples and ornaments count from the start of the file
+inline std::vector<uint8_t> psc(bool old) {
+    std::vector<uint8_t> v(0x4c, ' ');
+    const char* const text = old ? "PSC V1.00 COMPILATION OF Test tone" : "PSC V1.07 COMPILATION OF Test tone";
+    for (size_t i = 0; text[i]; ++i) v[i] = uint8_t(text[i]);
+    const auto put = [&](size_t at, size_t value) { v[at] = uint8_t(value); v[at + 1] = uint8_t(value >> 8); };
+    v[0x49] = 2;
+    put(0x4a, 0x4e);
+    v.resize(0x50);
+    put(0x4c, 0x50 - (old ? 0 : 0x4c));                      // one sample: loud, no noise
+    put(0x4e, 0x56 - (old ? 0 : 0x4e));                      // one ornament: nothing
+    v.insert(v.end(), {0, 0, 0, 15, 0x18, 0, 0, 0});
+    v.insert(v.end(), {0x80, 0xa0, 47, 0x66, 0xff, 0xff});   // at 0x58; the last is for the silent voices
+    put(0x47, v.size());
+    v.insert(v.end(), {0, 64, 0x58, 0, 0x5d, 0, 0x5d, 0, 0, 255, 0x5e, 0, 0, 0});
+    return v;
+}
 inline std::vector<uint8_t> psg() {
     std::vector<uint8_t> v{'P', 'S', 'G', 0x1a};
     v.resize(16);

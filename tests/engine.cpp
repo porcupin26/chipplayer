@@ -231,6 +231,10 @@ int main() {
         if (const auto s = p.current()) CHECK(s->title == "Beeps" && s->format == "Beeper" && s->channels.size() == 1 && s->channels[0].notes.size() == 1 && near(hear(0), 440));
         CHECK(load(p, source("test.stc", tunes::stc())));
         if (const auto s = p.current()) CHECK(s->format == "AY-3-8910" && std::abs(s->length - 64 * 2 / 50. - player::fadeSeconds) < .01 && std::abs(s->channels[0].notes[0].pitch - 69) < .1 && s->channels[1].notes.empty() && near(hear(0), 440));
+        for (const bool old : {true, false}) {
+            CHECK(load(p, source("test.psc", tunes::psc(old))));
+            if (const auto s = p.current()) CHECK(s->title == "Test tone" && std::abs(s->length - 64 * 2 / 50. - player::fadeSeconds) < .01 && s->channels[0].notes.size() == 1 && std::abs(s->channels[0].notes[0].pitch - 69) < .2 && s->channels[1].notes.empty() && near(hear(0), 440));
+        }
         CHECK(load(p, source("test.psg", tunes::psg())));
         if (const auto s = p.current()) CHECK(s->ended && std::abs(s->length - 2.02) < .01 && near(hear(0), 440));
         // The PC-98, with the player's own drums
