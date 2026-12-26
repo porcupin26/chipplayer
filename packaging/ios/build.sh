@@ -5,12 +5,12 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 what=${1:-simulator}
 case $what in
-  simulator) sdk=iphonesimulator ;;
-  device) sdk=iphoneos ;;
+  simulator) sdk=iphonesimulator arch=$(uname -m) ;;
+  device) sdk=iphoneos arch=arm64 ;;
   *) echo "simulator or device?" >&2; exit 1 ;;
 esac
 out=build-ios-$what
-cmake -G Ninja -B "$out" -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_SYSROOT=$sdk -DCMAKE_OSX_ARCHITECTURES=arm64
+cmake -G Ninja -B "$out" -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_SYSROOT=$sdk -DCMAKE_OSX_ARCHITECTURES=$arch
 cmake --build "$out"
 app=$out/ChipPlayer.app
 xcrun actool packaging/ios/Assets.xcassets --compile "$app" --platform $sdk --minimum-deployment-target 15.0 --target-device iphone --target-device ipad \

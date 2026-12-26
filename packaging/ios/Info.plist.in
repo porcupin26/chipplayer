@@ -14,7 +14,6 @@
 	<key>LSRequiresIPhoneOS</key><true/>
 	<key>MinimumOSVersion</key><string>${CMAKE_OSX_DEPLOYMENT_TARGET}</string>
 	<key>UIDeviceFamily</key><array><integer>1</integer><integer>2</integer></array>
-	<key>UIRequiredDeviceCapabilities</key><array><string>arm64</string></array>
 	<key>LSApplicationCategoryType</key><string>public.app-category.music</string>
 	<key>UILaunchScreen</key><dict/>
 	<key>UIStatusBarStyle</key><string>UIStatusBarStyleLightContent</string>

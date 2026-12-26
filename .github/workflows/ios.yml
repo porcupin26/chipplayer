@@ -15,7 +15,7 @@ concurrency:
 jobs:
   simulator:
     name: Simulated iPhone and iPad
-    runs-on: macos-15
+    runs-on: macos-15-intel # machines with Apple chips are often all taken
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
@@ -36,7 +36,7 @@ jobs:
 
   device:
     name: App for devices, unsigned
-    runs-on: macos-15
+    runs-on: macos-15-intel # machines with Apple chips are often all taken
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
