@@ -299,6 +299,14 @@ int main() {
             CHECK(right < 1e-3 && loudness(v) > .01);
             p.mute(1, false);
         }
+        // The Pokey squeezes what its voices make together: two alike are only half as loud again as one
+        {
+            CHECK(load(p, source("test.vgm", tunes::vgmFor(0xb0, 1789773, {0xbb, 15, 3, 0xbb, 0, 72, 0xbb, 2, 72, 0xbb, 1, 0xaf, 0xbb, 3, 0xaf}))));
+            for (int c = 0; c < 5; ++c) p.mute(c, false);
+            const auto loud = [&](bool both) { p.mute(1, !both); p.seek(.1); play(p, .1); return loudness(play(p, .3)); };
+            const double one = loud(false), two = loud(true);
+            CHECK(one > .01 && two / one > 1.45 && two / one < 1.6);
+        }
         // The NES mixes its triangle as loud as a pulse
         {
             CHECK(load(p, source("test.vgm", tunes::vgmFor(0x84, 1789773, {0xb4, 0, 0xbf, 0xb4, 1, 8, 0xb4, 2, 253, 0xb4, 3, 8, 0xb4, 8, 0xff, 0xb4, 10, 126, 0xb4, 11, 8}))));

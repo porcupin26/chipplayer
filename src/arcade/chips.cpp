@@ -12,12 +12,12 @@
 #include <utility>
 #include <vector>
 #include "atariaudio/ym2149_tables.h"
+#include "asap/asap.h"
 extern "C" {
 #include "mame-chips/emu/cores/c140.h"
 #include "mame-chips/emu/cores/c352.h"
 #include "mame-chips/emu/cores/es5503.h"
 #include "mame-chips/emu/cores/multipcm.h"
-#include "mame-chips/emu/cores/pokey.h"
 #include "mame-chips/emu/cores/pwm.h"
 #include "mame-chips/emu/cores/rf5c68.h"
 #include "mame-chips/emu/cores/saa1099_mame.h"
@@ -345,6 +345,90 @@ private:
     bool silent = false;
 };
 
+// --- the Pokey ----------------------------------------------------------------------------------------------
+
+// ASAP's, exact to the cycle: the voices beat against each other, and one that comes late sounds different with the rest.
+class Pokey final : public Chip {
+public:
+    explicit Pokey(const Part& p) : clock(p.clock), pokey(ASAPPokey_New(changed, this)) { rate = clock / together; reset(); }
+    ~Pokey() override { ASAPPokey_Delete(pokey); }
+    void reset() override {
+        level = {};
+        begun = false;
+        done = end = 0;
+        zero = 0;
+        start = 0;
+        area = 0;
+        before = 0;
+        last = 0;
+        if (pokey) ASAPPokey_Reset(pokey);
+    }
+    void write(uint16_t reg, uint16_t value) override {
+        if (!pokey) return;
+        if (reg == pokeyStart) { start = value; return; }
+        if (reg > 15) return;
+        if (due > 0) begin();
+        if (begun && !rough) run(int64_t(due * clock - zero));
+        ASAPPokey_Poke(pokey, reg, value & 255, begun ? 0 : reg == 15 ? start : 0);
+    }
+    void at(double seconds) override { // the place that is played next
+        if (seconds <= 0) return;
+        begin();
+        if (rough) zero = seconds * clock - double(done); else run(int64_t(seconds * clock));
+        end = before = done;
+        area = 0;
+    }
+    // One sample behind the writes, so that each still falls into its very cycle
+    void sample(int32_t& left, int32_t& right) override {
+        left = right = 0;
+        if (!pokey) return;
+        begin();
+        const auto from = end;
+        run(end);
+        left = right = int32_t(from == before ? now() * scale : area * scale / double(from - before));
+        area = 0;
+        before = from;
+        end += together;
+    }
+    void mute(uint32_t voices) override { settle(0); silent = voices; }
+private:
+    static constexpr int together = 16;     // cycles make a sample
+    static constexpr double scale = 20.5;   // a single voice is as loud as in the recordings of arcade boards, which mix it with other chips
+    // What the four channels make together, as measured by ASAP's author
+    static constexpr int16_t sums[61] = {0, 35, 73, 111, 149, 189, 228, 266, 304, 342, 379, 415, 450, 484, 516, 546, 575, 602, 628, 652, 674, 695, 715, 733, 750, 766, 782, 796, 809, 822, 834, 846,
+        856, 867, 876, 886, 894, 903, 911, 918, 926, 933, 939, 946, 952, 958, 963, 969, 974, 979, 984, 988, 993, 997, 1001, 1005, 1009, 1013, 1016, 1019, 1023};
+    double clock;
+    ASAPPokey* pokey;
+    std::array<int, 4> level{};
+    uint32_t silent = 0;
+    bool begun = false;
+    int64_t done = 0, end = 0, before = 0;  // cycles
+    double zero = 0;                        // the cycle of the tune at which `done` was 0
+    int start = 0, last = 0;                // last: up to where `area` goes, from `done`
+    double area = 0;                        // under the output, in this sample
+    double now() const {
+        int sum = 0;
+        for (size_t v = 0; v < 4; ++v) if (!(silent >> v & 1)) sum += level[v];
+        return sums[std::clamp(sum, 0, 60)];
+    }
+    void settle(int cycle) { if (cycle > last) { area += now() * (cycle - last); last = cycle; } }
+    void begin() { if (!begun && pokey) { begun = true; ASAPPokey_Begin(pokey); } }
+    void run(int64_t to) {
+        while (done < to) {
+            const int n = int(std::min<int64_t>(to - done, 30000));
+            ASAPPokey_Run(pokey, n);
+            settle(n);
+            last = 0;
+            done += n;
+        }
+    }
+    static void changed(void* me, int channel, int change, int cycle) {
+        auto& p = *static_cast<Pokey*>(me);
+        p.settle(cycle);
+        p.level[size_t(channel & 3)] += change;
+    }
+};
+
 // --- the NES -------------------------------------------------------------------------------------------------
 
 class Nes final : public Chip {
@@ -440,7 +524,6 @@ public:
         case Kind::Vsu: def = sndDev_VBoyVSU.cores[0]; break;
         case Kind::Saa1099: def = &devDef_SAA1099_MAME; break;
         case Kind::Es5503: def = sndDev_ES5503.cores[0]; break;
-        case Kind::Pokey: def = sndDev_Pokey.cores[0]; break;
         case Kind::Pwm: def = sndDev_32X_PWM.cores[0]; break;
         default: return;
         }
@@ -471,7 +554,6 @@ public:
         if (kind == Kind::Rf5c68 || kind == Kind::Rf5c164) size = 0x10000;
         if (kind == Kind::Es5503) size = 0x20000;
         if (size) loaded = true;
-        if (kind == Kind::Pokey) { together = 16; rate /= together; } // one for each cycle is more than anybody can hear
         // The chips keep pointers into their memory, so it gets its size once and for all, enough for every block of the file.
         if (resize) for (const auto& m : p.memory) size = std::max(size, m.size);
         if (size && resize) { uint32_t whole = 1u << 12; while (whole < size) whole <<= 1; size = whole; resize(chip, size); }
@@ -520,7 +602,6 @@ public:
         case Kind::X1010: return 0x2000;
         case Kind::Vsu: return 0x200;
         case Kind::Saa1099: return 0x20;
-        case Kind::Pokey: return 0x10;
         case Kind::Pwm: return 5;
         default: return 0;
         }
@@ -533,15 +614,13 @@ public:
     void sample(int32_t& left, int32_t& right) override {
         if (!chip || (!loaded && fill)) return;
         DEV_SMPL l = 0, r = 0, *out[2] = {&l, &r};
-        if (together == 1) { def->Update(chip, 1, out); left = l; right = r; return; }
-        int64_t suml = 0, sumr = 0;
-        for (int i = 0; i < together; ++i) { def->Update(chip, 1, out); suml += l; sumr += r; }
-        left = int32_t(suml / together);
-        right = int32_t(sumr / together);
+        def->Update(chip, 1, out);
+        left = l;
+        right = r;
     }
     void mute(uint32_t voices) override {
         const bool single = kind == Kind::Sn76489 || kind == Kind::HuC6280 || kind == Kind::GameBoy || kind == Kind::K051649 || kind == Kind::C352 || kind == Kind::Rf5c68 || kind == Kind::Rf5c164 ||
-            kind == Kind::Ymz280b || kind == Kind::X1010 || kind == Kind::Vsu || kind == Kind::Saa1099 || kind == Kind::Pokey || kind == Kind::MultiPcm || kind == Kind::Es5503 || kind == Kind::Ymf271;
+            kind == Kind::Ymz280b || kind == Kind::X1010 || kind == Kind::Vsu || kind == Kind::Saa1099 || kind == Kind::MultiPcm || kind == Kind::Es5503 || kind == Kind::Ymf271;
         if (chip && def->SetMuteMask) def->SetMuteMask(chip, single ? voices : voices ? ~0u : 0);
     }
 
@@ -551,7 +630,6 @@ private:
     void* chip = nullptr;
     bool loaded = false;
     uint32_t size = 0;
-    int together = 1;                   // of the chip's samples make one of ours
     DEVFUNC_WRITE_A8D8 write8 = nullptr;
     void (*writeWide)(void*, UINT8, UINT16) = nullptr;
     void (*writeWidest)(void*, UINT16, UINT16) = nullptr;
@@ -579,6 +657,7 @@ std::unique_ptr<Chip> Chip::of(const Part& p) {
     case Kind::Msm6258: return std::make_unique<X68Samples>(p);
     case Kind::AtariSt: case Kind::Ay8910: return std::make_unique<Ay>(p);
     case Kind::Nes: return std::make_unique<Nes>(p);
+    case Kind::Pokey: return std::make_unique<Pokey>(p);
     case Kind::QSound: return std::make_unique<Capcom>(p);
     case Kind::Mmc5: return std::make_unique<Nes>(p); // two of the same pulses, and a level for samples
     case Kind::Vrc6: case Kind::Namco163: case Kind::DiskSystem: case Kind::WonderSwan: return handmadeChip(p);

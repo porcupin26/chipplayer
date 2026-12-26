@@ -18,5 +18,7 @@ public:
     virtual void at(double /*seconds*/) {} // a machine that runs along goes there
     virtual void follow(const Part&) {} // the same recording, only longer
     double rate = 0;                    // may change while it plays
+    double due = 0;                     // seconds: when the next write happens. For chips on which every cycle counts.
+    bool rough = false;                 // for a look at a place far ahead: what was before does not have to be exact
 };
 }

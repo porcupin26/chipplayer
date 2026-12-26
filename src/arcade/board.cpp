@@ -142,6 +142,7 @@ private:
         switch (w.what) {
         case Write::Register:
             if (!quick) for (int n = chip->mustRun(w.reg, w.value); n > 0; --n) clock(); // waits in `made`, so that the time stays right
+            chip->due = (w.time + w.fine / 256.) / tickRate;
             chip->write(w.reg, w.value);
             if (!w.reg) chosen = w.value;
             voices->pass(w.time / tickRate - told);
@@ -291,7 +292,7 @@ Voice Board::voice(int channel) const {
 
 double evenGain(const Recording& r) {
     std::vector<std::unique_ptr<Line>> lines;
-    for (const auto& p : r.parts) lines.push_back(std::make_unique<Line>(r, p));
+    for (const auto& p : r.parts) { lines.push_back(std::make_unique<Line>(r, p)); lines.back()->chip->rough = true; }
     // Listens here and there; the loudest place counts.
     const double all = r.length / tickRate, piece = .5;
     const int places = std::clamp(int(all / piece), 1, 20);

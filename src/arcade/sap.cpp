@@ -8,13 +8,14 @@
 namespace ar {
 namespace {
 constexpr double fade = 4;                      // seconds to run beyond the end
-constexpr double sapGain = 1.7;                  // brings most tunes to the loudness of the other machines
+constexpr double sapGain = 1.9;                  // brings most tunes to the loudness of the other machines
 constexpr size_t mostWrites = 12'000'000;
 
 struct Listening {
     std::array<std::vector<Write>, 2> writes;
     std::array<std::array<int, 16>, 2> was;
     double clock = 0, frame = 0;                // cycles, to the beginning of the frame
+    bool starting = true;                       // before the first frame
 };
 void wrote(void* user, int chip, int reg, int data, int cycle) {
     auto& l = *static_cast<Listening*>(user);
@@ -22,9 +23,12 @@ void wrote(void* user, int chip, int reg, int data, int cycle) {
     if (reg > 9 && reg != 15) return;           // the keyboard, the serial port and the interrupts
     if (was == data && reg != 9) return;        // 9 starts the timers anew
     was = data;
+    if (l.starting && reg == 15) l.writes[size_t(chip)].push_back({0, Write::Register, pokeyStart, uint16_t(cycle)});
     auto& w = l.writes[size_t(chip)];
-    const auto time = uint32_t(std::max(0., l.frame + cycle) / l.clock * tickRate);
-    if (w.size() < mostWrites) w.push_back({w.empty() ? time : std::max(time, w.back().time), Write::Register, uint16_t(reg), uint16_t(data)});
+    const double exact = std::max(0., l.frame + cycle) / l.clock * tickRate;
+    Write x{uint32_t(exact), Write::Register, uint16_t(reg), uint16_t(data), uint8_t((exact - std::floor(exact)) * 256)};
+    if (!w.empty() && x.time < w.back().time) { x.time = w.back().time; x.fine = w.back().fine; }
+    if (w.size() < mostWrites) w.push_back(x);
 }
 struct Gone { void operator()(ASAP* a) const { ASAP_Delete(a); } };
 
@@ -80,8 +84,9 @@ std::string readSap(const std::vector<uint8_t>& d, const std::string& name, cons
 
     ASAP_Listen(asap.get(), wrote, &l);
     if (!ASAP_PlaySong(asap.get(), r.song - 1, -1)) return "The tune does not start.";
+    l.starting = false;
     // What the start has written comes first.
-    for (auto& w : l.writes) for (auto& x : w) x.time = 0;
+    for (auto& w : l.writes) for (auto& x : w) x.time = x.fine = 0;
     while (l.frame < run * l.clock && std::max(l.writes[0].size(), l.writes[1].size()) < mostWrites) {
         l.frame += ASAP_RunFrame(asap.get());
         if (!progress) continue;

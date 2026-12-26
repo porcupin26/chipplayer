@@ -162,7 +162,7 @@ target_compile_definitions(snes PUBLIC BLARGG_LITTLE_ENDIAN=1 PRIVATE NDEBUG) # 
 target_compile_options(snes PRIVATE -w)
 add_library(chips STATIC src/arcade/chips.cpp src/arcade/snes.cpp src/arcade/handmade.cpp)
 target_include_directories(chips PUBLIC src)
-target_link_libraries(chips PUBLIC ymfm mame snes)
+target_link_libraries(chips PUBLIC ymfm mame snes asap)
 target_compile_options(chips PRIVATE -Wall -Wextra)
 set_target_properties(chips PROPERTIES CXX_STANDARD 20)
 

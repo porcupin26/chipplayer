@@ -293,6 +293,7 @@ struct PokeyPair {
 	int readySamplesStart;
 	int readySamplesEnd;
 	void (*wrote)(void *user, int chip, int reg, int data, int cycle); // ChipPlayer change
+	void (*level)(void *user, int channel, int change, int cycle); // and another one
 	void *user;
 };
 static void PokeyPair_Construct(PokeyPair *self);
@@ -7560,6 +7561,11 @@ static void PokeyChannel_Initialize(PokeyChannel *self)
 
 static void PokeyChannel_AddDelta(const PokeyChannel *self, Pokey *pokey, const PokeyPair *pokeys, int cycle, int delta)
 {
+	if (pokeys->level != NULL) { // ChipPlayer change
+		if (delta != 0)
+			pokeys->level(pokeys->user, (int) (self - pokey->channels), delta, cycle);
+		return;
+	}
 	Pokey_AddDelta(pokey, pokeys, cycle, delta, (self->mute & 2) != 0);
 }
 
@@ -8056,6 +8062,8 @@ static void Pokey_AccumulateTrailing(Pokey *self, int i)
 
 static void PokeyPair_Construct(PokeyPair *self)
 {
+	self->wrote = NULL; // ChipPlayer change
+	self->level = NULL;
 	Pokey_Construct(&self->basePokey);
 	Pokey_Construct(&self->extraPokey);
 	int reg = 0x1ff;
@@ -8202,4 +8210,51 @@ int ASAP_RunFrame(ASAP *self)
 	const int cycles = ASAP_DoFrame(self);
 	self->pokeys.readySamplesStart = self->pokeys.readySamplesEnd;
 	return cycles;
+}
+
+// ChipPlayer change: a Pokey without the rest of the computer
+struct ASAPPokey {
+	PokeyPair pair;
+};
+
+ASAPPokey *ASAPPokey_New(void (*level)(void *user, int channel, int change, int cycle), void *user)
+{
+	ASAPPokey *self = (ASAPPokey *) calloc(1, sizeof(ASAPPokey));
+	if (self == NULL)
+		return NULL;
+	PokeyPair_Construct(&self->pair);
+	self->pair.wrote = NULL;
+	self->pair.level = level;
+	self->pair.user = user;
+	ASAPPokey_Reset(self);
+	return self;
+}
+
+void ASAPPokey_Delete(ASAPPokey *self)
+{
+	if (self == NULL)
+		return;
+	PokeyPair_Destruct(&self->pair);
+	free(self);
+}
+
+void ASAPPokey_Reset(ASAPPokey *self)
+{
+	PokeyPair_Initialize(&self->pair, false, false, 44100);
+	Pokey_Mute(&self->pair.basePokey, 0xff);
+}
+
+void ASAPPokey_Begin(ASAPPokey *self)
+{
+	Pokey_Mute(&self->pair.basePokey, 0);
+}
+
+void ASAPPokey_Poke(ASAPPokey *self, int reg, int data, int cycle)
+{
+	Pokey_Poke(&self->pair.basePokey, &self->pair, reg, data, cycle);
+}
+
+void ASAPPokey_Run(ASAPPokey *self, int cycles)
+{
+	Pokey_EndFrame(&self->pair.basePokey, &self->pair, cycles);
 }

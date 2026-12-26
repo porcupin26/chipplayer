@@ -619,6 +619,15 @@ bool ASAPWriter_Write(ASAPWriter *self, const char *targetFilename, const ASAPIn
 void ASAP_Listen(ASAP *self, void (*wrote)(void *user, int chip, int reg, int data, int cycle), void *user);
 int ASAP_RunFrame(ASAP *self); // returns its cycles
 
+// ChipPlayer change: a Pokey alone. It tells by how much each channel's output changes, and at which cycle of the present run.
+typedef struct ASAPPokey ASAPPokey;
+ASAPPokey *ASAPPokey_New(void (*level)(void *user, int channel, int change, int cycle), void *user);
+void ASAPPokey_Delete(ASAPPokey *self);
+void ASAPPokey_Reset(ASAPPokey *self); // its timers stand still until it begins
+void ASAPPokey_Begin(ASAPPokey *self);
+void ASAPPokey_Poke(ASAPPokey *self, int reg, int data, int cycle);
+void ASAPPokey_Run(ASAPPokey *self, int cycles); // the next run begins there
+
 #ifdef __cplusplus
 }
 #endif

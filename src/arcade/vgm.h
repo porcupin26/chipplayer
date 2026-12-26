@@ -23,7 +23,9 @@ struct Write {
     What what;
     uint16_t reg;                       // the second bank of a Yamaha chip from 0x100 on; or for the others, which of the part's `memory` or `streams`
     uint16_t value;
+    uint8_t fine = 0;                   // 256 parts of a tick more, for chips on which every cycle counts
 };
+constexpr uint16_t pokeyStart = 16;     // a register that no Pokey has: the cycle of the write that follows, before a tune begins
 constexpr uint16_t intoMemory = 0x8000; // a register from here on is a place in the chip's memory
 struct Memory { uint8_t bank; uint32_t size, start; std::vector<uint8_t> data; };
 // A row of bytes that goes to one register at a steady rate, as samples do that a processor feeds to a chip
