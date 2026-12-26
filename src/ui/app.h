@@ -359,6 +359,7 @@ private:
     void drawVoice(Canvas&, int channel, bool live);
     void drawSidVoice(Canvas&, Rect, int channel, bool live);
     void drawPaulaVoice(Canvas&, Rect, int channel, bool live);
+    void drawMuteSolo(Canvas&, Rect, int channel);
     void drawSmallVoice(Canvas&, Rect, int channel, bool live);
     const ar::Voice& arcadeVoice(int channel) const;
     std::string arcadeName(int channel) const;

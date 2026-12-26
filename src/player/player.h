@@ -73,8 +73,12 @@ public:
     bool finished() const { return over; }                  // it has come to its end
     void seek(double seconds);
     double position() const { return place; }
+    // As on a mixer: while any channel plays solo, only those that do are heard, and otherwise all that are not muted.
     void mute(int channel, bool);
-    bool muted(int channel) const { return silent[size_t(channel)]; }
+    void solo(int channel, bool);
+    bool mutes(int channel) const { return muteOn[size_t(channel)]; }
+    bool soloed(int channel) const { return soloOn[size_t(channel)]; }
+    bool muted(int channel) const { return silent[size_t(channel)]; } // cannot be heard, for one reason or the other
     void apply(const Settings&);
     const Settings& settings() const { return set; }
     void view(View&) const;
@@ -103,6 +107,8 @@ private:
     std::atomic<bool> running{false}, over{false};
     std::atomic<double> place{0};
     std::array<std::atomic<bool>, 64> silent{};
+    std::array<bool, 64> muteOn{}, soloOn{};
+    void settle();
     float gain = 0;
 
     std::array<std::unique_ptr<sr::Chip>, 3> sids;

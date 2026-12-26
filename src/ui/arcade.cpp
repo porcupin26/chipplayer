@@ -131,7 +131,7 @@ void App::drawArcadeVoice(Canvas& c, Rect p, int i, bool live) {
     if (!live) {
         c.text({p.x + 10, p.y + 5, 48, 14}, "VOICE", 10, t.muted, Font::Bold, Align::Center);
         c.text({p.x + 6, p.y + 18, 56, p.h * .34}, std::to_string(i + 1), std::min(30., p.h * .29), silent ? Color(t.dim) : color, Font::Bold, Align::Center);
-        button(c, {p.x + 10, p.y + p.h * .55, 48, 20}, silent ? "OFF" : "ON", [this, i] { player.mute(i, !player.muted(i)); }, !silent, color);
+        drawMuteSolo(c, {p.x + 10, p.y + p.h * .55, 48, 20}, i);
         return;
     }
     meter(c, {p.x + 12, p.bottom() - 16, 34, 6}, levelOf(i), t.groove, color);

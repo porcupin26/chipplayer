@@ -299,6 +299,21 @@ int main() {
             CHECK(right < 1e-3 && loudness(v) > .01);
             p.mute(1, false);
         }
+        // Mute and solo, as on a mixer
+        {
+            CHECK(load(p, source("test.vgm", tunes::vgmFor(0xb0, 1789773, {0xbb, 15, 3, 0xbb, 0, 72, 0xbb, 2, 36, 0xbb, 1, 0xaf, 0xbb, 3, 0xaf}))));
+            const auto heard = [&] { return std::string{p.muted(0) ? '-' : '1', p.muted(1) ? '-' : '2', p.muted(2) ? '-' : '3'}; };
+            CHECK(heard() == "123");
+            p.mute(1, true); CHECK(heard() == "1-3");
+            p.solo(0, true); CHECK(heard() == "1--");
+            p.solo(1, true); CHECK(heard() == "12-" && p.mutes(1)); // solo counts for more
+            p.solo(0, false); CHECK(heard() == "-2-");
+            const auto loud = [&] { p.seek(.1); play(p, .1); return loudness(play(p, .3)); };
+            CHECK(loud() > .01);
+            p.solo(1, false); p.solo(3, true); CHECK(heard() == "---" && loud() < .003);
+            p.solo(3, false); CHECK(heard() == "1-3" && loud() > .01);
+            CHECK(load(p, source("test.vgm", tunes::vgmFor(0xb0, 1789773, {0xbb, 0, 72, 0xbb, 1, 0xaf}))) && heard() == "123" && !p.mutes(1)); // the next tune begins with all
+        }
         // The Pokey squeezes what its voices make together: two alike are only half as loud again as one
         {
             CHECK(load(p, source("test.vgm", tunes::vgmFor(0xb0, 1789773, {0xbb, 15, 3, 0xbb, 0, 72, 0xbb, 2, 72, 0xbb, 1, 0xaf, 0xbb, 3, 0xaf}))));

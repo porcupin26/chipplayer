@@ -65,6 +65,9 @@ void Player::open(std::shared_ptr<const Source> next, int number) {
         place = 0;
         for (auto& s : scope) std::fill(s.begin(), s.end(), 0.f);
         for (auto& m : silent) m = false;
+        for (int c = 0; c < int(silent.size()); ++c) board.mute(c, false); // it remembers them from tune to tune
+        muteOn.fill(false);
+        soloOn.fill(false);
     }
     song.reset();
     arrived.reset();
@@ -162,13 +165,20 @@ void Player::restart(double seconds) {
     else if (now->machine == Machine::Arcade) board.seek(uint32_t(seconds * ar::tickRate));
     else paulaSeek(seconds * now->module.recording.clock());
 }
-void Player::mute(int channel, bool on) {
+void Player::mute(int channel, bool on) { muteOn[size_t(channel)] = on; settle(); }
+void Player::solo(int channel, bool on) { soloOn[size_t(channel)] = on; settle(); }
+void Player::settle() {
     std::lock_guard<std::mutex> guard(lock);
-    silent[size_t(channel)] = on;
-    board.mute(channel, on);
-    if (!now) return;
-    if (now->machine == Machine::C64) { if (channel < 9) sidChannel(channel / 3, channel % 3); }
-    else if (now->machine == Machine::Amiga) paulaPlace(channel);
+    const bool any = std::any_of(soloOn.begin(), soloOn.end(), [](bool s) { return s; });
+    for (int c = 0; c < int(silent.size()); ++c) {
+        const bool off = any ? !soloOn[size_t(c)] : muteOn[size_t(c)];
+        if (silent[size_t(c)] == off) continue;
+        silent[size_t(c)] = off;
+        if (!now || c >= int(now->channels.size())) continue;
+        board.mute(c, off);
+        if (now->machine == Machine::C64) { if (c < 9) sidChannel(c / 3, c % 3); }
+        else if (now->machine == Machine::Amiga) paulaPlace(c);
+    }
 }
 void Player::apply(const Settings& next) {
     std::lock_guard<std::mutex> guard(lock);

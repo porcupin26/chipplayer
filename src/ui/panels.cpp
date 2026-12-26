@@ -372,7 +372,7 @@ void App::drawSidVoice(Canvas& c, Rect p, int i, bool live) {
     if (!live) {
         c.text({p.x + 10, p.y + 5, 48, 14}, "VOICE", 10, t.muted, Font::Bold, Align::Center);
         c.text({p.x + 10, p.y + 18, 48, 36}, std::to_string(i + 1), 30, silent ? Color(t.dim) : color, Font::Bold, Align::Center);
-        button(c, {p.x + 10, p.y + 56, 48, 20}, silent ? "OFF" : "ON", [this, i] { player.mute(i, !player.muted(i)); }, !silent, color);
+        drawMuteSolo(c, {p.x + 10, p.y + 56, 48, 20}, i);
         if (i < sr::voices && !ownStereo())
             segments(c, {p.x + 10, p.y + 80, 48, 14}, {"L", "C", "R"}, settings.dual.on ? int(settings.dual.side[size_t(i)]) : -1, pink, [this, i](int side) {
                 settings.dual.side[size_t(i)] = player::Side(side);
@@ -484,6 +484,16 @@ void App::drawSampleWave(Canvas& c, Rect r, int i, Color color) {
     c.polyline(points, color, 1.4);
 }
 
+// M and S, as on a mixer
+void App::drawMuteSolo(Canvas& c, Rect r, int i) {
+    const double w = (r.w - 2) / 2;
+    button(c, {r.x, r.y, w, r.h}, "M", [this, i] { player.mute(i, !player.mutes(i)); }, player.mutes(i), 0xf0604c);
+    button(c, {r.x + w + 2, r.y, w, r.h}, "S", [this, i] { player.solo(i, !player.soloed(i)); }, player.soloed(i), 0xf5d442);
+    if (!big) return;                           // a finger needs more room than the picture has: the rest around them does the same
+    buttons.push_back({{r.x - 6, r.y - 8, w + 7, r.h + 14}, [this, i] { player.mute(i, !player.mutes(i)); }});
+    buttons.push_back({{r.x + w + 1, r.y - 8, w + 9, r.h + 14}, [this, i] { player.solo(i, !player.soloed(i)); }});
+}
+
 void App::drawPaulaVoice(Canvas& c, Rect p, int i, bool live) {
     const auto& t = theme();
     const Color color = t.voice[i % t.voices];
@@ -492,7 +502,7 @@ void App::drawPaulaVoice(Canvas& c, Rect p, int i, bool live) {
     if (!live) {
         c.text({p.x + 10, p.y + 5, 48, 14}, "VOICE", 10, t.muted, Font::Bold, Align::Center);
         c.text({p.x + 10, p.y + 18, 48, 36}, std::to_string(i + 1), 30, silent ? Color(t.dim) : color, Font::Bold, Align::Center);
-        button(c, {p.x + 10, p.y + 58, 48, 20}, silent ? "OFF" : "ON", [this, i] { player.mute(i, !player.muted(i)); }, !silent, color);
+        drawMuteSolo(c, {p.x + 10, p.y + 58, 48, 20}, i);
         const auto title = [&](double x, const char* text) { c.text({x, p.y + 4, 100, 14}, text, 10.5, color, Font::Bold); };
         title(p.x + 74, "SAMPLE"); title(p.x + 422, "PITCH"); title(p.x + 484, "LEVEL"); title(waveBox.x + 2, "SHAPE");
         for (double x : {412., 602.}) c.line(p.x + x, p.y + 8, p.x + x, p.bottom() - 8, Color(0x000000, .35f));
@@ -530,19 +540,20 @@ void App::drawPaulaVoice(Canvas& c, Rect p, int i, bool live) {
 void App::drawSmallVoice(Canvas& c, Rect r, int i, bool live) {
     const auto& t = theme();
     const Color color = t.voice[i % t.voices];
-    const bool silent = player.muted(i), tiny = r.w < 150, roomy = r.h >= 66;
-    const double label = tiny ? 24 : 38, right = tiny ? 0 : 46;
+    const bool silent = player.muted(i), tiny = r.w < 150, roomy = r.h >= 66, mixer = r.h >= 36; // room for M and S
+    const double label = mixer ? big ? 52 : 44 : tiny ? 24 : 38, right = tiny ? 0 : 46;
     const double under = roomy ? 24 : 0;
     const Rect box{r.x + label + 4, r.y + 4, r.w - label - right - 8, r.h - 8 - under};
-    const double number = std::min(r.h * .55, tiny ? 13. : 22.);
+    const double number = std::min(mixer ? (r.h - 20) * .72 : r.h * .55, tiny ? 13. : 22.);
     if (!live) {
-        c.text({r.x + 5, r.y + 2, label - 4, r.h - 14}, std::to_string(i + 1), number, silent ? Color(t.dim) : color, Font::Bold, Align::Center);
+        c.text({r.x + 5, r.y + 2, label - 4, r.h - (mixer ? 27 : 14)}, std::to_string(i + 1), number, silent ? Color(t.dim) : color, Font::Bold, Align::Center);
         c.round(box, 3, t.pit);
-        buttons.push_back({r, [this, i] { player.mute(i, !player.muted(i)); }});
+        if (mixer) { drawMuteSolo(c, {r.x + 7, r.bottom() - 25, label - 6, 16}, i); return; }
+        buttons.push_back({r, [this, i] { player.mute(i, !player.mutes(i)); }});
         if (silent) c.text({r.x + 5, r.bottom() - 26, label - 4, 12}, "OFF", 9, t.muted, Font::Bold, Align::Center);
         return;
     }
-    bar(c, {r.x + 8, r.bottom() - 11, label - 10, 5}, levelOf(i), t.groove, color);
+    bar(c, {r.x + 8, r.bottom() - (mixer ? 7 : 11), label - 8, mixer ? 3. : 5.}, levelOf(i), t.groove, color);
     if (c64()) drawSidWave(c, box, i);
     else if (arcade()) {
         drawArcadeWave(c, box, i);

@@ -97,7 +97,7 @@ Android Auto hides apps that do not come from Google Play until you allow them, 
 
 - Most SID tunes never end, so they play for three minutes and fade out. Set another length under **INFO**. A server can give the real one.
 - Many songs hold several tunes. They play one after the other, and then comes the next song. Those shorter than ten seconds, mostly sound effects, are left out, but you can choose them, and **Skip tunes under 10 seconds** under **INFO** switches that off. **TUNE** shows which one plays and how many there are, and its arrows change it. **REPEAT TUNE** plays the one tune again and again, **REPEAT SONG** all tunes of the song. The car and the notification have the same buttons.
-- Click a voice's **ON** button, or on a phone the voice itself, to switch it off.
+- **M** mutes a voice, and **S** plays it solo, as on a mixer: while any voices are solo, only those are heard.
 - Drag the notes, or use the line below them, to move through the tune.
 - **CHIP** plays a tune on the other SID model. **MACHINE** selects the Amiga's output filter.
 - **STEREO**, for C64 tunes, works as in SidReaper. **DUAL SID** plays the tune on two chips, one on each side. **DETUNE**, **PULSE** and **CUTOFF** set how far they differ, **WIDTH** how far they are apart, and **L C R** on each voice where it plays. A tune written for two or three SIDs is in stereo already.
