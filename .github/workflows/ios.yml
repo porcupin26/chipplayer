@@ -14,7 +14,10 @@ concurrency:
 
 jobs:
   simulator:
-    name: Simulated iPhone and iPad
+    name: Simulator, ${{ matrix.what }}
+    strategy:
+      fail-fast: false
+      matrix: { what: [iPhone, iPad, tests] }
     runs-on: macos-15-intel # machines with Apple chips are often all taken
     timeout-minutes: 60
     steps:
@@ -22,17 +25,10 @@ jobs:
         with: { submodules: true }
       - run: brew list ninja >/dev/null 2>&1 || brew install ninja
       - run: bash packaging/ios/build.sh simulator
-      - name: Try the app
-        run: bash packaging/ios/try.sh
-      - name: Test
-        if: success() || failure()
-        run: |
-          d=$(xcrun simctl list devices available | sed -n 's/^ *iPhone[^(]*([^)]*) *(\(.*\)) (.*/\1/p;s/^ *iPhone[^(]* (\([0-9A-F-]*\)) (.*/\1/p' | head -1)
-          xcrun simctl bootstatus "$d" -b > /dev/null
-          ctest --test-dir build-ios-simulator --output-on-failure --timeout 300
+      - run: bash packaging/ios/try.sh ${{ matrix.what }}
       - uses: actions/upload-artifact@v7
         if: success() || failure()
-        with: { name: ios-simulator, path: dist/* }
+        with: { name: "ios-simulator-${{ matrix.what }}", path: dist/*, if-no-files-found: ignore }
 
   device:
     name: App for devices, unsigned
