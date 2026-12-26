@@ -6,6 +6,9 @@
 #include <string>
 #include <utility>
 #include <vector>
+#ifdef __APPLE__
+#include <TargetConditionals.h>
+#endif
 
 namespace net {
 // What the player calls itself to a server: its version and the system it runs on.
@@ -13,6 +16,8 @@ namespace net {
 void runsOn(const char* system); // the app knows what page it is in
 #elif defined(_WIN32)
 #define CHIPPLAYER_CLIENT "ChipPlayer/" CHIPPLAYER_VERSION " (Windows)"
+#elif defined(__APPLE__) && TARGET_OS_IPHONE
+#define CHIPPLAYER_CLIENT "ChipPlayer/" CHIPPLAYER_VERSION " (iOS)"
 #elif defined(__APPLE__)
 #define CHIPPLAYER_CLIENT "ChipPlayer/" CHIPPLAYER_VERSION " (macOS)"
 #elif defined(__ANDROID__)

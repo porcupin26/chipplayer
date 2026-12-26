@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <cstdlib>
 #include <mutex>
 #include <set>
 #include <string>
@@ -12,6 +13,9 @@
 #ifdef __ANDROID__
 #include "engine_android.h"
 #include <jni.h>
+#endif
+#ifdef SDL_PLATFORM_IOS
+#include "ios.h"
 #endif
 
 namespace {
@@ -24,6 +28,9 @@ struct Window final : ui::Platform {
 
     bool hasDiscussions() const override { return true; }
     void discussions() override { SDL_OpenURL("https://github.com/porcupin26/chipplayer/discussions"); }
+#ifdef SDL_PLATFORM_IOS
+    void openFiles() override { ios::pickFiles([this](std::vector<std::string> files) { std::lock_guard<std::mutex> guard(lock); chosen.insert(chosen.end(), files.begin(), files.end()); }); }
+#else
     void openFiles() override {
         static const SDL_DialogFileFilter filters[] = {{"All files", "*"}, {"SID tunes", "sid;psid;rsid"}};
         SDL_ShowOpenFileDialog([](void* self, const char* const* files, int) {
@@ -33,6 +40,7 @@ struct Window final : ui::Platform {
             else for (; *files; ++files) w.chosen.emplace_back(*files);
         }, this, window, filters, SDL_arraysize(filters), nullptr, true);
     }
+#endif
     void typing(bool on, ui::Rect r, Text kind) override {
         SDL_StopTextInput(window); // the next field may want another keyboard
         if (!on) return;
@@ -86,10 +94,20 @@ void keepEdges(bool on) {
 }
 #endif
 
-// Files picked on Android are lent for a moment, so they are copied into the player's own folder.
+// Files picked on a phone are lent for a moment, so they are copied into the player's own folder.
 std::vector<std::filesystem::path> take([[maybe_unused]] ui::App& app, const std::vector<std::string>& files, [[maybe_unused]] const std::filesystem::path& library, [[maybe_unused]] std::string& error) {
     std::vector<std::filesystem::path> paths;
-#ifdef __ANDROID__
+#ifdef SDL_PLATFORM_IOS
+    for (const auto& f : files) {                // copies in a folder for passing things on, which nobody else tidies up
+        const auto from = core::pathFromUtf8(f), to = library / core::pathFromUtf8(core::safeFileName(core::toUtf8(from.filename())));
+        std::error_code e;
+        const auto size = std::filesystem::file_size(from, e);
+        if (e || !size || size > (32u << 20)) error = "A file could not be read";
+        else if (!std::filesystem::copy_file(from, to, std::filesystem::copy_options::overwrite_existing, e)) error = "A file could not be copied";
+        else paths.push_back(to);
+        std::filesystem::remove(from, e);
+    }
+#elif defined(__ANDROID__)
     for (const auto& f : files) {
         size_t size = 0;
         void* data = SDL_LoadFile(f.c_str(), &size);
@@ -241,6 +259,7 @@ int main(int argc, char** argv) {
     SDL_SetHint(SDL_HINT_ANDROID_BLOCK_ON_PAUSE, "0"); // it plays on in the background
     SDL_SetHint(SDL_HINT_ANDROID_TRAP_BACK_BUTTON, "1");
     SDL_SetHint(SDL_HINT_AUDIO_DEVICE_STREAM_ROLE, "Music");
+    SDL_SetHint(SDL_HINT_AUDIO_CATEGORY, "playback"); // on iOS: also when the phone is set to silent
     if (!SDL_Init(SDL_INIT_VIDEO)) return fail();
 #ifndef __ANDROID__
     SDL_InitSubSystem(SDL_INIT_AUDIO);           // without it there is still something to see, and a message
@@ -257,7 +276,14 @@ int main(int argc, char** argv) {
     char* where = SDL_GetPrefPath(nullptr, "chipplayer");
     const auto home = core::pathFromUtf8(where ? where : "");
     SDL_free(where);
+#ifdef SDL_PLATFORM_IOS
+    constexpr bool touch = true;
+    std::error_code moved;
+    std::filesystem::current_path(ios::home(), moved);
+    platform.library = "Documents";              // which the Files app shows
+#else
     constexpr bool touch = false;
+#endif
 #endif
 
     int w = 1320, h = 850;
@@ -274,9 +300,13 @@ int main(int argc, char** argv) {
     player.prepare(48000);
     std::string soundError;
     const SDL_AudioSpec spec{SDL_AUDIO_F32, 2, 48000};
+#ifdef SDL_PLATFORM_IOS
+    SDL_AudioStream* stream = nullptr;           // only while something plays: whatever else the phone plays stops for it
+#else
     SDL_AudioStream* stream = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, sound, &player);
     if (stream) SDL_ResumeAudioStreamDevice(stream);
     else soundError = std::string("No sound: ") + SDL_GetError();
+#endif
 #endif
 
     {
@@ -295,6 +325,10 @@ int main(int argc, char** argv) {
 #else
         ui::App app(platform, player, home / "settings.json", platform.library, touch);
         if (!soundError.empty()) app.say(soundError);
+#ifdef SDL_PLATFORM_IOS
+        ios::begin(app);
+        double quietSince = 0;
+#endif
 #ifdef CHIPPLAYER_GAMES
         {
             const auto given = [](const char* name) { const char* s = SDL_getenv(name); return core::pathFromUtf8(s ? s : ""); };
@@ -349,7 +383,13 @@ int main(int argc, char** argv) {
 #ifdef __ANDROID__
             mine.unlock();
 #endif
-            bool have = SDL_WaitEventTimeout(&e, visible && (busy || moved || seconds() < repaint) ? std::clamp(int(std::ceil((nextFrame - seconds()) * 1000)), 0, 30) : 100);
+            const int wait = visible && (busy || moved || seconds() < repaint) ? std::clamp(int(std::ceil((nextFrame - seconds()) * 1000)), 0, 30) : 100;
+#ifdef SDL_PLATFORM_IOS
+            bool have = SDL_PollEvent(&e);
+            if (!have) { ios::rest(wait / 1000.); have = SDL_PollEvent(&e); } // SDL would look a thousand times a second
+#else
+            bool have = SDL_WaitEventTimeout(&e, wait);
+#endif
 #ifdef __ANDROID__
             mine.lock();
 #endif
@@ -485,6 +525,20 @@ int main(int argc, char** argv) {
             const double now = seconds();
             const bool news = app.tick(now) || now < repaint;
 #endif
+#ifdef SDL_PLATFORM_IOS
+            if (player.playing()) {
+                quietSince = 0;
+                if (!stream) {
+                    stream = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, sound, &player);
+                    if (stream) { ios::loud(); SDL_ResumeAudioStreamDevice(stream); }
+                    else { app.play(false); app.say(std::string("No sound: ") + SDL_GetError()); }
+                }
+            } else if (stream) {
+                if (!quietSince) quietSince = now;
+                if (now > quietSince + 2) { SDL_DestroyAudioStream(stream); stream = nullptr; } // it has faded out, and others may have the loudspeaker
+            }
+            ios::show(app);
+#endif
             if (!visible || !(news || moved) || now < nextFrame) continue;
 #ifdef CHIPPLAYER_GAMES
             const bool quick = !touch || app.gaming();
@@ -529,6 +583,9 @@ int main(int argc, char** argv) {
 #else
         platform.playing(false, "");
 #endif
+#ifdef SDL_PLATFORM_IOS
+        ios::end();
+#endif
 #if defined(CHIPPLAYER_GAMES) && !defined(__ANDROID__)
         if (stream) SDL_LockAudioStream(stream); // the sound must not ask a machine that is gone
         machine = nullptr;
@@ -542,6 +599,9 @@ int main(int argc, char** argv) {
     SDL_DestroyRenderer(renderer);
     SDL_DestroyWindow(platform.window);
     SDL_Quit();
+#ifdef SDL_PLATFORM_IOS
+    if (check) std::exit(0);                     // an app does not end by itself there
+#endif
 #ifdef __ANDROID__
     Engine::allowWindows();                      // it has just been forgotten
 #endif

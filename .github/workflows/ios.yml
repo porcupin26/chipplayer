@@ -1,0 +1,47 @@
+name: iOS
+
+on:
+  push:
+    branches: [ios]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  simulator:
+    name: Simulated iPhone and iPad
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with: { submodules: true }
+      - run: brew list ninja >/dev/null 2>&1 || brew install ninja
+      - run: bash packaging/ios/build.sh simulator
+      - name: Try the app
+        run: bash packaging/ios/try.sh
+      - name: Test
+        if: success() || failure()
+        run: |
+          d=$(xcrun simctl list devices available | sed -n 's/^ *iPhone[^(]*([^)]*) *(\(.*\)) (.*/\1/p;s/^ *iPhone[^(]* (\([0-9A-F-]*\)) (.*/\1/p' | head -1)
+          xcrun simctl bootstatus "$d" -b > /dev/null
+          ctest --test-dir build-ios-simulator --output-on-failure --timeout 300
+      - uses: actions/upload-artifact@v7
+        if: success() || failure()
+        with: { name: ios-simulator, path: dist/* }
+
+  device:
+    name: App for devices, unsigned
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with: { submodules: true }
+      - run: brew list ninja >/dev/null 2>&1 || brew install ninja
+      - run: bash packaging/ios/build.sh device
+      - uses: actions/upload-artifact@v7
+        with: { name: ios-unsigned, path: dist/*, if-no-files-found: error }
