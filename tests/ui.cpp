@@ -169,7 +169,7 @@ int main(int argc, char** argv) {
         CHECK(player.playing());
         for (const auto& [w, h, scale] : {std::tuple{1320, 850, 1.}, {2640, 1700, 2.}, {1080, 2340, 2.6}, {2340, 1080, 2.6}, {500, 500, 1.}, {340, 340, 1.}}) {
             app.resize(w, h, scale);
-            for (auto t : {ui::App::Tab::Local, ui::App::Tab::Server, ui::App::Tab::Info}) {
+            for (auto t : {ui::App::Tab::Local, ui::App::Tab::Server, ui::App::Tab::Info, ui::App::Tab::Stats}) {
                 for (bool list : {true, false}) {
                     app.show(t);
                     if (!list) app.showPlayer();
@@ -257,6 +257,39 @@ int main(int argc, char** argv) {
             app.open({folder / "test one.mod"});
             app.tick(now());
             CHECK(wait(app, [&] { return player.current() && player.current()->machine == player::Machine::Amiga; }) && corner() == amiga);
+        }
+        { // MINE counts what was heard, once each time it is played, and remembers it
+            std::vector<float> out(2 * 4800);
+            double t = now();
+            const auto hear = [&](double seconds) { for (double s = 0; s < seconds; s += .1) { player.render(out.data(), 4800); app.tick(t += .1); } };
+            const auto play = [&](const char* name, player::Machine machine) { app.open({folder / name}); app.setRepeat(ui::App::Repeat::Tune); CHECK(wait(app, [&] { return player.current() && player.current()->machine == machine && player.current()->complete; })); t = now(); };
+            const auto counted = [&] { app.showStats(ui::App::Stats::Mine); return app.rows(); };
+            app.show(ui::App::Tab::Stats);
+            CHECK(counted() == 0);
+            play("Two.sid", player::Machine::C64);
+            hear(20);
+            CHECK(counted() == 0);              // not yet
+            hear(40);
+            CHECK(counted() == 1);
+            hear(40);
+            play("test one.mod", player::Machine::Amiga);
+            hear(40);
+            CHECK(counted() == 2);
+            play("test one.mod", player::Machine::Amiga);
+            hear(40);
+            app.showStats(ui::App::Stats::Mine);
+            CHECK(app.rows() == 2 && app.playsOf(0) == 2 && app.playsOf(1) == 1);
+            for (const auto& [w, h, scale] : {std::tuple{1320, 850, 1.}, {1080, 2340, 2.6}, {2340, 1080, 2.6}}) { app.resize(w, h, scale); CHECK(colours(app.paint()) > 20); }
+            app.choose(1);
+            CHECK(wait(app, [&] { return player.current() && player.current()->machine == player::Machine::C64; }));
+            Desk other;
+            player::Player second;
+            ui::App again(other, second, folder / "settings.json");
+            again.show(ui::App::Tab::Stats);
+            again.showStats(ui::App::Stats::Mine);
+            CHECK(again.rows() == 2 && again.playsOf(0) == 2);
+            app.setRepeat(ui::App::Repeat::Off);
+            app.show(ui::App::Tab::Local);
         }
         app.open({folder / "notes.txt"});
         CHECK(wait(app, [&] { return !app.status().empty(); }));

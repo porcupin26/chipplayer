@@ -19,6 +19,7 @@ struct Entry {
     int songs = 1;
     std::vector<double> lengths;      // seconds, one for each song
     std::vector<FileRef> files;       // the first is the tune
+    int plays = 0;                    // in the statistics
 };
 struct Listing {
     std::string path, query;          // one of them says what was asked for
@@ -32,6 +33,8 @@ struct ServerInfo { std::string name; bool search = false;
     std::vector<std::string> filters; // where a search can look: title, author
     struct Format { std::string name, detail; };
     std::vector<Format> formats;      // what a search can be limited to
+    std::vector<std::string> stats;   // its lists of what is played most: top, rising, composers, machines
+    bool random = false;              // it can choose a tune
 };
 
 // Pure functions, for the tests
@@ -58,11 +61,16 @@ public:
     void search(const std::string& query, const std::string& in = "", const std::string& formats = "", const std::string& cursor = "");
     void fetch(const Entry&);
     void cancelFetch();
+    void stats(const std::string& list, const std::string& period, const std::string& of);
+    void cancelStats();
+    void random();
+    void report(const std::string& file); // somebody has listened to it; there is no answer
+    bool counting() const { return numbers != nullptr; }
     bool listing() const { return list != nullptr; }
     bool fetching() const { return tune != nullptr; }
 
     struct Event {
-        enum Type { Connected, Listed, Fetched, ListFailed, FetchFailed } type;
+        enum Type { Connected, Listed, Fetched, ListFailed, FetchFailed, Counted, Chosen, CountFailed } type;
         ServerInfo info;
         Listing listing;
         std::shared_ptr<player::Source> source;
@@ -77,7 +85,7 @@ private:
         Event result{};
     };
     std::string base, token;
-    std::unique_ptr<Task> list, tune;
+    std::unique_ptr<Task> list, tune, numbers, note;
     std::vector<std::unique_ptr<Task>> old;
     void start(std::unique_ptr<Task>& slot, std::function<void(Event&, const std::atomic<bool>&)>);
     void drop(std::unique_ptr<Task>& slot);

@@ -212,9 +212,7 @@ bool Remote::resume(std::string& error) {
 
 // --- what was played -------------------------------------------------------------------------------
 
-std::string Remote::keyOf(const App::Playable& p) {
-    return p.bundled >= 0 ? "b" + std::to_string(p.bundled) : !p.entry.files.empty() ? "s" + p.entry.files[0].url : "f" + core::toUtf8(p.path);
-}
+std::string Remote::keyOf(const App::Playable& p) { return App::keyOf(p); }
 
 void Remote::remember() {
     std::lock_guard<std::recursive_mutex> guard(lock);
@@ -233,20 +231,7 @@ void Remote::remember() {
 
 void Remote::store() const {
     auto all = core::Json::array();
-    for (const auto& [from, p] : recent) {
-        auto j = core::Json::object();
-        j.set("name", p.name).set("detail", p.detail).set("type", p.type);
-        if (p.bundled >= 0) j.set("bundled", player::bundledTunes()[size_t(p.bundled)].file);
-        else if (p.entry.files.empty()) j.set("path", core::toUtf8(p.path));
-        else {
-            const auto& e = p.entry;
-            auto lengths = core::Json::array(), files = core::Json::array();
-            for (double l : e.lengths) lengths.items.push_back(l);
-            for (const auto& f : e.files) files.items.push_back(core::Json::object().set("name", f.name).set("url", f.url));
-            j.set("server", from).set("title", e.title).set("author", e.author).set("format", e.format).set("songs", e.songs).set("lengths", lengths).set("files", files);
-        }
-        all.items.push_back(j);
-    }
+    for (const auto& [from, p] : recent) all.items.push_back(App::written(p, from));
     const auto text = all.dump();
     core::writeFile(memory, text.data(), text.size());
 }
@@ -255,31 +240,10 @@ void Remote::load() {
     const auto data = core::readFile(memory, 1 << 20);
     core::Json all;
     if (data.empty() || !core::Json::parse(std::string(data.begin(), data.end()), all)) return;
-    const auto& tunes = player::bundledTunes();
     for (const auto& j : all.items) {
         App::Playable p;
-        p.name = j["name"].text();
-        p.detail = j["detail"].text();
-        p.type = j["type"].text();
-        if (j["bundled"].is(core::Json::String)) {
-            const auto t = std::find_if(tunes.begin(), tunes.end(), [&](const auto& x) { return x.file == j["bundled"].text(); });
-            if (t == tunes.end()) continue;
-            p.bundled = int(t - tunes.begin());
-        } else if (j["path"].is(core::Json::String)) {
-            p.path = core::pathFromUtf8(j["path"].text());
-            std::error_code ec;
-            if (!fs::exists(p.path, ec)) continue;
-        } else {
-            p.entry.name = p.name;
-            p.entry.title = j["title"].text();
-            p.entry.author = j["author"].text();
-            p.entry.format = j["format"].text();
-            p.entry.songs = int(j["songs"].num(1));
-            for (const auto& l : j["lengths"].items) p.entry.lengths.push_back(l.num());
-            for (const auto& f : j["files"].items) p.entry.files.push_back({f["name"].text(), f["url"].text()});
-            if (p.entry.files.empty()) continue;
-        }
-        if (!p.name.empty() && recent.size() < mostRecent) recent.push_back({j["server"].text(), std::move(p)});
+        std::string from;
+        if (App::read(j, p, from) && recent.size() < mostRecent) recent.push_back({from, std::move(p)});
     }
 }
 }

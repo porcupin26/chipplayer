@@ -20,9 +20,9 @@ void App::drawBrowser(Canvas& c) {
     const double tabH = big ? 32 : 24;
     const Rect in{p.x + 8, p.y + 8 + tabH, p.w - 16, p.h - 16 - tabH};
     c.fill(in, t.screen);
-    const char* const names[] = {"LOCAL", "SERVER", "INFO"};
-    const double w = (p.w - 16) / 3;
-    for (int i = 0; i < 3; ++i) {
+    const char* const names[] = {"LOCAL", "SERVER", "INFO", "STATS"};
+    const double w = (p.w - 16) / 4;
+    for (int i = 0; i < 4; ++i) {
         const Rect r{p.x + 8 + i * w, p.y + 8, w - 1, tabH};
         const bool active = int(tab) == i;
         c.round(r, 3, active ? Color(t.screen) : Color(t.border).mix(t.screen, .35));
@@ -31,6 +31,7 @@ void App::drawBrowser(Canvas& c) {
         buttons.push_back({r, [this, i] { setFocus(Field::None); tab = Tab(i); refresh(); }});
     }
     if (tab == Tab::Info) drawInfo(c, in);
+    else if (tab == Tab::Stats) drawStats(c, in);
     else if (tab == Tab::Server && setup) drawServerSetup(c, in);
     else drawList(c, in);
 }
@@ -133,6 +134,30 @@ void App::drawList(Canvas& c, Rect in) {
         y += big ? 26 : 20;
     }
 
+    drawItems(c, in, y);
+}
+
+// Makes links of the names in a line that is there already: each leads to everything by that composer.
+void App::drawAuthors(Canvas& c, Rect r, const std::string& names, double size, Color ink, bool right) {
+    const double all = Canvas::textWidth(names, size, Font::Mono), start = right && all < r.w ? r.right() - all : r.x;
+    for (size_t from = 0; from < names.size();) {
+        const size_t end = std::min(names.find(", ", from), names.size());
+        const auto name = names.substr(from, end - from);
+        const double x = start + Canvas::textWidth(names.substr(0, from), size, Font::Mono), wide = std::min(Canvas::textWidth(name, size, Font::Mono), r.right() - x);
+        from = end + 2;
+        if (wide < 12) break;
+        if (name.find_first_of("<?") != std::string::npos || (tab == Tab::Server && serverFound && serverIn == "author" && core::lower(serverQuery) == core::lower(name))) continue;
+        const double under = r.y + r.h / 2 + size * .55 + 1;
+        c.line(x, under, x + wide, under, Color(ink.rgb, .4f));
+        const double top = std::max(r.y, listArea.y), bottom = std::min(r.bottom(), right ? listArea.bottom() : r.bottom()); // the last row may be cut off
+        buttons.push_back({{x - 3, right ? top : r.y, wide + 6, bottom - (right ? top : r.y)}, [this, name] { searchAuthor(name); }});
+    }
+}
+
+// The rows of a list, from y on
+void App::drawItems(Canvas& c, Rect in, double y) {
+    const auto& t = theme();
+    const double x = in.x + 8, w = in.w - 16;
     c.line(in.x + 4, y, in.right() - 4, y, t.border);
     y += 3;
     const bool note = !message.empty();
@@ -143,6 +168,7 @@ void App::drawList(Canvas& c, Rect in) {
     if (items.empty()) {
         std::vector<std::string> text = {"No tunes here."};
         if (tab == Tab::Server) { if (server.listing()) text = {"LOADING..."}; else if (serverFound) text = {"Nothing found."}; }
+        else if (tab == Tab::Stats) text = {server.counting() ? "LOADING..." : stats == Stats::Mine ? "Nothing yet: play a tune." : "Nothing in this time."};
         else if (!library.empty()) text = {"No tunes yet.", "", "ADD FILES copies tunes from", "this device into the player."};
         for (size_t i = 0; i < text.size(); ++i) c.text({x, listArea.y + 6 + 17. * double(i), w, 17}, text[i], 12, t.text, Font::Mono);
         return;
@@ -159,9 +185,16 @@ void App::drawList(Canvas& c, Rect in) {
                             (item.entry.files.empty() ? playing->entry.files.empty() : !playing->entry.files.empty() && item.entry.files[0].url == playing->entry.files[0].url);
         if (chosen) c.fill(r, t.text);
         const Color ink = chosen ? t.screen : item.folder || item.more ? t.text : t.bright;
-        const double small = size - 1, type = item.type.empty() ? 0 : Canvas::textWidth("MODX", small, Font::Mono) + 8, room = r.w - type;
+        const std::string& tag = tab == Tab::Stats ? item.plays : item.type;
+        const double small = size - 1, type = tag.empty() ? 0 : Canvas::textWidth("MODX", small, Font::Mono) + 8, room = r.w - type;
         const double detail = item.detail.empty() ? 0 : std::min(room * .42, Canvas::textWidth(item.detail, small, Font::Mono) + 8);
         double left = r.x + 6;
+        if (tab == Tab::Stats && item.name != "..") { // its place in the list
+            const int place = i + (items[0].name != "..");
+            const double wide = Canvas::textWidth("25", small, Font::Mono);
+            c.text({left - 2, r.y, wide, r.h}, std::to_string(place), small, chosen ? Color(t.screen) : Color(t.text, .7f), Font::Mono, Align::Right);
+            left += wide + 5;
+        }
         if (picking) { // a box to tick
             const bool ticked = i ? std::find(formats.begin(), formats.end(), item.name) != formats.end() : formats.empty();
             const double a = size - 1, top = r.y + (r.h - a) / 2;
@@ -170,10 +203,12 @@ void App::drawList(Canvas& c, Rect in) {
             left += a + 8;
         }
         c.text({left, r.y, r.x + room - 6 - detail - left, r.h}, (item.folder ? "/" : "") + item.name, size, ink, Font::Mono);
-        if (detail > 0) c.text({r.x + room - 6 - detail + 8, r.y, detail - 8, r.h}, item.detail, small, chosen ? t.screen : t.text, Font::Mono, Align::Right);
-        if (type > 0) c.text({r.right() - type - 2, r.y, type - 2, r.h}, item.type, small, chosen ? Color(t.screen) : Color(t.text, .7f), Font::Mono, Align::Right);
+        const Rect who{r.x + room - 6 - detail + 8, r.y, detail - 8, r.h};
+        if (detail > 0) c.text(who, item.detail, small, chosen ? t.screen : t.text, Font::Mono, Align::Right);
+        if (type > 0) c.text({r.right() - type - 2, r.y, type - 2, r.h}, tag, small, chosen ? Color(t.screen) : Color(t.text, .7f), Font::Mono, Align::Right);
         const Rect hit{r.x, std::max(r.y, listArea.y), r.w, std::min(r.bottom(), listArea.bottom()) - std::max(r.y, listArea.y)};
         if (hit.h > 0) buttons.push_back({hit, [this, i] { setFocus(Field::None); const bool tick = picking; choose(i); if (!tick && shape != Shape::Wide && !items.empty() && at >= 0 && (server.fetching() || player.loading())) page = Page::Player; }});
+        if (detail > 0 && hit.h > 6 && linksAuthors() && !item.entry.author.empty() && item.detail == item.entry.author) drawAuthors(c, who, item.detail, small, chosen ? t.screen : t.text, true);
     }
     c.clearClip();
     if (bar) {
@@ -257,6 +292,7 @@ void App::drawInfo(Canvas& c, Rect in) {
     };
     if (shown) {
         line(shown->title, t.bright);
+        if (linksAuthors() && !shown->author.empty()) drawAuthors(c, {x, y, w, 17}, shown->author, 12, t.text, false);
         line(shown->author, t.text);
         line(shown->released, t.text);
         line(shown->format, t.text);
@@ -290,6 +326,11 @@ void App::drawInfo(Canvas& c, Rect in) {
     if (skipShort) c.fill({left + 4, top + 3, box - 6, box - 6}, t.bright);
     c.text({left + box + 9, y, wide - box - 9, h}, "Skip tunes under 10 seconds", 12, t.bright, Font::Mono);
     buttons.push_back({{left, y, wide, h}, [this] { skipShort = !skipShort; save(); }});
+    y += h + 2;
+    c.frame({x + 1, y + (h - box) / 2, box, box}, 0, t.bright, 1.5);
+    if (reporting) c.fill({x + 4, y + (h - box) / 2 + 3, box - 6, box - 6}, t.bright);
+    c.text({x + box + 9, y, w - box - 9, h}, "Count my plays in STATS", 12, t.bright, Font::Mono);
+    buttons.push_back({{x, y, std::min(w, 320.), h}, [this] { reporting = !reporting; save(); }});
     y += h + 6;
     screenButton(c, {x, y, w, h}, "STEREO...", [this] { stereoPage = true; fromPlayer = false; listScroll = 0; });
     y += h + 8;

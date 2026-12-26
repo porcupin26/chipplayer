@@ -3,7 +3,7 @@ if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
   set(CMAKE_BUILD_TYPE Release)
 endif()
 set(CMAKE_OSX_DEPLOYMENT_TARGET 11.0 CACHE STRING "Oldest macOS it runs on")
-project(ChipPlayer VERSION 0.17.2 LANGUAGES C CXX ASM)
+project(ChipPlayer VERSION 0.18.0 LANGUAGES C CXX ASM)
 if(MSVC)
   message(FATAL_ERROR "UADE needs GCC or Clang. On Windows build with MinGW-w64, see README.md.")
 endif()
@@ -194,7 +194,7 @@ add_library(core STATIC
   src/amiga/samplefile.cpp src/amiga/module.cpp "${players}"
   src/player/song.cpp src/player/player.cpp src/player/bundle.cpp "${bundle}"
   src/net/server.cpp
-  src/ui/canvas.cpp src/ui/app.cpp src/ui/panels.cpp src/ui/arcade.cpp src/ui/browser.cpp src/ui/remote.cpp "${font_data}")
+  src/ui/canvas.cpp src/ui/app.cpp src/ui/panels.cpp src/ui/arcade.cpp src/ui/browser.cpp src/ui/stats.cpp src/ui/remote.cpp "${font_data}")
 target_include_directories(core PUBLIC src)
 target_include_directories(core SYSTEM PRIVATE third_party/stb)
 target_compile_definitions(core PUBLIC CHIPPLAYER_VERSION="${PROJECT_VERSION}")

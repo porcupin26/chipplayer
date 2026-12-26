@@ -378,6 +378,7 @@ public:
         if (reg == 0x15) { for (int v = 0; v < 4; ++v) if (!(value >> v & 1)) fade[size_t(v)].level = fade[size_t(v)].left = 0; if (value & 16) { strike(4); sample = ((r[0x13] << 4) + 1) * 8 / rate(); } else sample = 0; }
         const int v = reg >> 2;
         if (v > 3) return;
+        if (v < 2 && (reg & 3) >= 2) { period[size_t(v)] = r[size_t(4 * v + 2)] | (r[size_t(4 * v + 3)] & 7) << 8; if ((reg & 3) == 3) swept[size_t(v)] = 0; }
         auto& f = fade[size_t(v)];
         const int how = r[size_t(4 * v)];
         const bool steady = how & (v == 2 ? 0x80 : 0x20);
@@ -398,7 +399,21 @@ public:
             if (v == 2 && how & 0x80) f.left = (how & 127) ? 1e9 : 0;
         } else if (v == 2 && reg == 8) f.left = value & 0x80 ? (value & 127 ? 1e9 : 0) : std::min(f.left, (value & 127) / 240.);
     }
-    void pass(double s) override { for (auto& f : fade) f.pass(s); sample = std::max(0., sample - s); quiet = moved ? 0 : quiet + s; moved = false; }
+    void pass(double s) override {
+        for (size_t v = 0; v < 2; ++v) { // a pulse can slide by itself, until it is too low to sound
+            const int sweep = r[4 * v + 1];
+            if (!(sweep & 0x80) || !(sweep & 7) || fade[v].level <= 0 || fade[v].left <= 0) continue;
+            const double step = ((sweep >> 4 & 7) + 1) / 120.;
+            for (swept[v] += s; swept[v] >= step && fade[v].level > 0; swept[v] -= step) {
+                period[v] += sweep & 8 ? -(period[v] >> (sweep & 7)) : period[v] >> (sweep & 7);
+                if (period[v] > 0x7ff || period[v] < 8) fade[v].level = fade[v].left = 0;
+            }
+        }
+        for (auto& f : fade) f.pass(s);
+        sample = std::max(0., sample - s);
+        quiet = moved ? 0 : quiet + s;
+        moved = false;
+    }
     Voice voice(int v) const override {
         static constexpr const char* names[] = {"PULSE", "PULSE", "TRIANGLE", "NOISE", "DPCM"};
         static constexpr float duties[] = {.125f, .25f, .5f, .75f};
@@ -407,7 +422,7 @@ public:
         if (v == 4) { o.shape = Voice::Sample; o.on = sample > 0 || quiet < .02; o.level = o.on ? .7f : 0; o.pitch = float(60 + 12 * std::log2(rate() / 8000 )); return o; }
         o.shape = v == 2 ? Voice::Triangle : v == 3 ? Voice::Noise : Voice::Pulse;
         const auto& f = fade[size_t(v)];
-        const int period = r[size_t(4 * v + 2)] | (r[size_t(4 * v + 3)] & 7) << 8;
+        const int period = v < 2 ? this->period[size_t(v)] : r[size_t(4 * v + 2)] | (r[size_t(4 * v + 3)] & 7) << 8;
         o.level = f.left <= 0 || f.level < .5 || (v < 2 && period < 8) ? 0 : v == 2 ? .75f : loud(20 * std::log10(15 / f.level));
         o.on = o.level > 0;
         o.duty = duties[r[size_t(4 * v)] >> 6];
@@ -419,6 +434,8 @@ private:
     int all;
     std::array<uint8_t, 0x20> r{};
     std::array<Fading, 4> fade{};
+    std::array<int, 2> period{};
+    std::array<double, 2> swept{};
     double sample = 0, quiet = 1;
     bool moved = false;
     double rate() const { static constexpr int periods[16] = {428, 380, 340, 320, 286, 254, 226, 214, 190, 160, 142, 128, 106, 84, 72, 54}; return clock / periods[r[0x10] & 15]; }

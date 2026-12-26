@@ -10,12 +10,6 @@
 namespace ui {
 namespace fs = std::filesystem;
 namespace {
-// SID, MOD, TFMX: what the file's name says it is
-std::string typeOf(const std::string& path) {
-    auto type = core::plainName(path.substr(path.rfind('/') + 1)).second;
-    for (auto& c : type) c = char(std::toupper(static_cast<unsigned char>(c)));
-    return type.substr(0, 5);
-}
 
 // Warm case colours around screens in the C64's own palette
 constexpr Theme breadbin{0x1c1916, 0x35302a, 0x2a2621, 0x14110f, 0x4a443b, 0x17130f, 0xeee4cc, 0xa89c84, 0x6f6655,
@@ -30,11 +24,18 @@ constexpr double deskW = 1320, deskH = 850;
 const char* const projectServer = "https://chipplayer.dsys.org"; // the project's own, see README.md
 }
 
+// SID, MOD, TFMX: what the file's name says it is
+std::string App::typeOf(const std::string& path) {
+    auto type = core::plainName(path.substr(path.rfind('/') + 1)).second;
+    for (auto& c : type) c = char(std::toupper(static_cast<unsigned char>(c)));
+    return type.substr(0, 5);
+}
 std::string App::usualServer = projectServer;
 App::App(Platform& p, player::Player& pl, const fs::path& file, const fs::path& own, bool touch)
     : platform(p), player(pl), settingsFile(file), library(own), touchScreen(touch), tv(p.television()), big(touch || tv) {
     folder = library.empty() ? core::homeFolder() : library;
     loadSettings();
+    loadMine();
     player.apply(settings);
     rowHeight = touchScreen ? 36 : tv ? 27 : 19;
     if (!library.empty()) { std::error_code ec; fs::create_directories(library, ec); }
@@ -76,6 +77,7 @@ void App::loadSettings() {
     settings.endless = std::clamp(j["endlessSeconds"].num(settings.endless), 30., 1800.);
     repeat = j["repeat"].text() == "song" ? Repeat::Song : j["repeat"].text() == "tune" || j["repeat"].truth() ? Repeat::Tune : Repeat::Off; // it was only true or false once
     skipShort = j["skipShort"].truth(true);
+    reporting = j["countPlays"].truth(true);
 #ifdef CHIPPLAYER_GAMES
     controls.load(j["gameKeys"]);
     for (const auto& name : j["oneDrive"].items) if (!name.text().empty() && oneDrive.size() < 1000) oneDrive.insert(name.text());
@@ -96,7 +98,7 @@ void App::save() {
     j.set("dualSid", dual);
     for (size_t v = 0; v < settings.pan.size(); ++v) if (settings.pan[v] <= 1) j.set("pan" + std::to_string(v + 1), settings.pan[v]);
     j.set("endlessSeconds", settings.endless).set("repeat", repeat == Repeat::Song ? "song" : repeat == Repeat::Tune ? "tune" : "").set("server", server.address()).set("serverToken", server.address().empty() ? "" : secret);
-    j.set("bundle", bundle).set("skipShort", skipShort);
+    j.set("bundle", bundle).set("skipShort", skipShort).set("countPlays", reporting);
     if (library.empty()) j.set("folder", core::toUtf8(folder));
 #ifdef CHIPPLAYER_GAMES
     j.set("gameKeys", controls.save());
@@ -201,8 +203,12 @@ bool App::tick(double now) {
             setup = false;
             save();
             goBack();
+            if (tab == Tab::Stats) listStats();
             break;
         case net::Server::Event::Listed: takeListing(e.listing); break;
+        case net::Server::Event::Counted: takeStats(e.listing); break;
+        case net::Server::Event::Chosen: surprise(e.listing); break;
+        case net::Server::Event::CountFailed: say(e.error); break;
         case net::Server::Event::Fetched: player.open(e.source); break;
         case net::Server::Event::ListFailed:
             if (!connected) setup = true;
@@ -247,6 +253,7 @@ bool App::tick(double now) {
         if (skipShort && shown && passed > 0 && passed < shown->songs && shown->complete && shown->length - (shown->ended ? 0 : player::fadeSeconds) < effect && repeat != Repeat::Tune &&
             (tuneAfter() || at + 1 < int(queue.size()))) goOn();
     }
+    listen(now);
     if (player.finished() && shown && shown->complete && !server.fetching()) { // and not while the next one is on its way
         goOn();
     }
@@ -259,7 +266,7 @@ bool App::tick(double now) {
         touchUp();
     } else if (!pressed) speed = 0;
 
-    moving = player.playing() || player.loading() || server.listing() || server.fetching() || speed != 0;
+    moving = player.playing() || player.loading() || server.listing() || server.fetching() || server.counting() || speed != 0;
 #ifdef CHIPPLAYER_GAMES
     moving = moving || gaming();
 #endif
@@ -274,6 +281,7 @@ void App::refresh() {
     listScroll = 0;
     removing = false;
     if (tab == Tab::Local) { if (bundle.empty()) listLocal(folder); else listBundle(bundle); }
+    else if (tab == Tab::Stats) listStats();
     else if (tab == Tab::Server && connected) { if (!serverFound) listServer(serverPath); else server.search(serverQuery, serverIn, serverFormats); }
     touchUp();
 }
@@ -386,7 +394,25 @@ void App::goBack() {
     } else listServer(j["path"].text());
     wantedScroll = std::clamp(j["scroll"].num(0), 0., 1e7);
 }
+bool App::linksAuthors() const { return connected && !tv && !picking && info.search && std::find(info.filters.begin(), info.filters.end(), "author") != info.filters.end(); }
+void App::searchAuthor(const std::string& name) {
+    setFocus(Field::None);
+    const auto from = tab == Tab::Stats ? "stats" : place();
+    auto before = std::move(cameFrom);
+    if (before.size() < 50) before.push_back(from);
+    leaveFormats();
+    formats.clear();
+    search = name;
+    searchIn = "author";
+    tab = Tab::Server;
+    page = Page::Tunes;
+    setup = false;
+    items.clear();
+    doSearch();
+    cameFrom = std::move(before);
+}
 void App::listServer(const std::string& path) {
+    cameFrom.clear();
     wantedScroll = -1;
     leaveFormats();
     serverQuery.clear();
@@ -395,6 +421,7 @@ void App::listServer(const std::string& path) {
     touchUp();
 }
 void App::doSearch() {
+    cameFrom.clear();
     wantedScroll = -1;
     setFocus(Field::None);
     leaveFormats();
@@ -474,7 +501,7 @@ void App::takeListing(const net::Listing& l) {
     if (tab != Tab::Server) return; // it is asked for again when the list is shown
     if (!l.more) { items.clear(); listScroll = std::max(0., std::exchange(wantedScroll, -1)); speed = 0; if (tv) listRow = 0; }
     while (!items.empty() && items.back().more) items.pop_back();
-    if (!l.more && !l.found && !l.path.empty()) { Item i; i.name = ".."; i.folder = true; i.entry.folder = true; items.push_back(i); }
+    if (!l.more && (l.found ? !cameFrom.empty() : !l.path.empty())) { Item i; i.name = ".."; i.folder = true; i.entry.folder = true; items.push_back(i); }
     for (const auto& e : l.entries) {
         Item i;
         i.name = e.name;
@@ -504,7 +531,9 @@ void App::choose(int row) {
         touchUp();
         return;
     }
-    if (tab == Tab::Local) {
+    if (tab == Tab::Stats) {
+        if (item.folder) { statsOf = item.entry.path; listStats(); return; }
+    } else if (tab == Tab::Local) {
         if (item.folder) { if (item.bundled >= 0) listBundle(core::toUtf8(item.path)); else listLocal(item.path); return; }
         if (removing && item.bundled < 0) {
             std::error_code ec;
@@ -515,7 +544,16 @@ void App::choose(int row) {
             return;
         }
     } else if (item.folder) {
-        if (item.name == ".." && item.entry.path.empty()) {
+        if (item.name == ".." && serverFound && !cameFrom.empty()) {
+            auto left = std::move(cameFrom);
+            const auto to = std::move(left.back());
+            left.pop_back();
+            clearSearch();
+            searchIn.clear();
+            if (to == "stats") { tab = Tab::Stats; listStats(); }
+            else { wanted = to; goBack(); }
+            cameFrom = std::move(left);
+        } else if (item.name == ".." && item.entry.path.empty()) {
             std::string up;
             if (!serverBack.empty()) { up = serverBack.back(); serverBack.pop_back(); }
             listServer(up);
@@ -543,6 +581,9 @@ void App::playItem(int index) {
 #endif
     at = index;
     passed = 0;
+    heard = 0;
+    heardAt = -1;
+    counted = false;
     const auto& item = queue[size_t(at)];
     message.clear();
     trouble.clear();

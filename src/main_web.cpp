@@ -13,6 +13,8 @@ EM_JS(void, page_typing, (int on, const char* text, int secret, double x, double
 EM_JS(void, page_keep, (const char* settings), { Module.page.keep(UTF8ToString(settings)); });
 EM_JS(void, page_place, (const char* place), { if (Module.page.place) Module.page.place(UTF8ToString(place)); });
 EM_JS(char*, page_placed, (), { var s = Module.page.placed ? Module.page.placed() : "", n = lengthBytesUTF8(s) + 1, p = _malloc(n); stringToUTF8(s, p, n); return p; });
+EM_JS(void, page_keep_mine, (const char* list), { if (Module.page.keepMine) Module.page.keepMine(UTF8ToString(list)); });
+EM_JS(char*, page_kept_mine, (), { var s = Module.page.keptMine ? Module.page.keptMine() : "", n = lengthBytesUTF8(s) + 1, p = _malloc(n); stringToUTF8(s, p, n); return p; });
 EM_JS(void, page_playing, (int on, const char* title, const char* file), { if (Module.page.playing) Module.page.playing(on, UTF8ToString(title), UTF8ToString(file)); });
 EM_JS(void, page_accept, (), { if (Module.page.accept) Module.page.accept(); });
 EM_JS(void, page_open_files, (), { if (Module.page.openFiles) Module.page.openFiles(); });
@@ -25,7 +27,7 @@ namespace {
 constexpr int ringSize = 1 << 14;    // frames; a power of two
 // The sound card's side reads this from JavaScript: written, read, and then the samples, left and right in turn.
 struct Ring { std::atomic<uint32_t> written{0}, read{0}; float samples[2 * ringSize]; } ring;
-const std::filesystem::path settingsFile = "/settings.json", library = "/tunes";
+const std::filesystem::path settingsFile = "/settings.json", mineFile = "/settings-mine.json", library = "/tunes";
 enum Kind { Television, Desk, Touch };
 
 player::Player* tunes = nullptr;
@@ -46,7 +48,7 @@ struct Page final : ui::Platform {
     void playing(bool on, const std::string& title) override { page_playing(on, title.c_str(), tunes && tunes->source() ? tunes->source()->name.c_str() : ""); }
 };
 Page page;
-std::string saved;
+std::string saved, savedMine;           // what the page keeps already
 
 void sound(int ahead) {
     constexpr int block = 256;
@@ -69,6 +71,10 @@ EMSCRIPTEN_KEEPALIVE void* app_start(int width, int height, double scale, double
     saved = kept;
     std::free(kept);
     if (!saved.empty()) core::writeFile(settingsFile, saved.data(), saved.size());
+    kept = page_kept_mine();
+    savedMine = kept;
+    std::free(kept);
+    if (!savedMine.empty()) core::writeFile(mineFile, savedMine.data(), savedMine.size());
     tunes = new player::Player;
     tunes->prepare(rate);
     page.app = new ui::App(page, *tunes, settingsFile, kind == Television ? std::filesystem::path() : library, kind == Touch);
@@ -130,6 +136,8 @@ EMSCRIPTEN_KEEPALIVE void app_save() {
     const auto data = core::readFile(settingsFile, 1 << 20);
     const std::string now(data.begin(), data.end());
     if (now != saved) page_keep((saved = now).c_str());
+    const auto mine = core::readFile(mineFile, 4 << 20);
+    if (const std::string list(mine.begin(), mine.end()); list != savedMine) page_keep_mine((savedMine = list).c_str());
 }
 }
 

@@ -2,6 +2,7 @@
 // machine whose tune is playing: SidReaper's panel for the C64, PaulaReaper's for the Amiga.
 #pragma once
 #include "core/files.h"
+#include "core/json.h"
 #include "net/server.h"
 #include "player/bundle.h"
 #include "player/player.h"
@@ -14,6 +15,7 @@
 #include <future>
 #include <set>
 #endif
+#include <cstdlib>
 #include <functional>
 #include <string>
 #include <vector>
@@ -76,7 +78,9 @@ public:
     void save();
     void say(const std::string&);
 
-    enum class Tab { Local, Server, Info };
+    enum class Tab { Local, Server, Info, Stats };
+    enum class Stats { Top, Rising, Composers, Machines, Mine };
+    void showStats(Stats);
     enum class Field { None, Address, Token, Search };
     // For the tests
     static std::string usualServer;     // typed in at first
@@ -85,6 +89,7 @@ public:
     void showPlayer() { page = Page::Player; dirty = true; }
     void connect(const std::string& address, const std::string& token);
     int rows() const { return int(items.size()); }
+    int playsOf(int row) const { return std::atoi(items[size_t(row)].plays.c_str()); }
     void choose(int row);
     bool idle() const { return !server.listing() && !server.fetching() && !player.loading(); }
     const std::string& serverField() const { return address; }
@@ -93,6 +98,10 @@ public:
     // For whoever plays without the screen: see remote.h. A song is a file; there may be several tunes in it.
     enum class Repeat { Off, Tune, Song };
     struct Playable { std::string name, detail, type; std::filesystem::path path; net::Entry entry; int bundled = -1; };
+    static std::string keyOf(const Playable&);
+    static core::Json written(const Playable&, const std::string& server);
+    static bool read(const core::Json&, Playable&, std::string& server); // false when it is gone
+    std::filesystem::path mineFile() const; // what was played here, see stats.cpp
     struct Now {
         std::string title, author, released, format, trouble; // trouble: why nothing plays
         double length = 0, position = 0;
@@ -147,7 +156,7 @@ public:
 private:
     enum class Page { Player, Tunes };
     enum class Shape { Wide, Tall, Short };     // a desk, a phone upright, a phone on its side
-    struct Item { std::string name, detail, type; bool folder = false; std::filesystem::path path; net::Entry entry; bool more = false; int bundled = -1; };
+    struct Item { std::string name, detail, type, plays; bool folder = false; std::filesystem::path path; net::Entry entry; bool more = false; int bundled = -1; };
     struct Button { Rect area; std::function<void()> action; };
     struct Slider { Rect area; std::function<void(double x, double y)> move; bool tune = false; }; // tune: it moves through the tune, sideways
 
@@ -187,6 +196,23 @@ private:
     std::string wanted;                         // see returnTo()
     double wantedScroll = -1;                   // while that is on its way
     net::ServerInfo info;
+
+    // STATS
+    struct Mine { Playable tune; std::string server; int count = 0; int64_t last = 0; };
+    std::vector<Mine> mine;
+    Stats stats = Stats::Top;
+    std::string period = "all", statsOf;        // the composer or the machine whose tunes are on show, as the server calls it
+    bool mineRecent = false, forgetting = false, reporting = true;
+    double heard = 0, heardAt = -1, listened = 0; // seconds of the present song
+    bool counted = false;
+    static std::string typeOf(const std::string& file); // for the column on the right
+    void loadMine();
+    void saveMine() const;
+    void listen(double now);
+    bool offers(Stats) const;
+    void listStats();
+    void takeStats(const net::Listing&);
+    void surprise(const net::Listing&);
     bool connected = false, setup = false, removing = false;
     double listScroll = 0;
     Rect listArea;
@@ -281,6 +307,10 @@ private:
     void goBack();
     void listServer(const std::string& path);
     void doSearch();
+    void searchAuthor(const std::string& name); // everything by somebody, from wherever the name was seen
+    std::vector<std::string> cameFrom;            // where those were, to go back to: see place(), or "stats"
+    bool linksAuthors() const;
+    void drawAuthors(Canvas&, Rect, const std::string& names, double size, Color, bool right);
     bool filtered(const std::string& filter) const { return ("," + searchIn + ",").find("," + filter + ",") != std::string::npos; }
     void toggleFilter(const std::string& filter);
     std::string formatList() const;             // the ticked ones with commas
@@ -310,6 +340,8 @@ private:
     void drawScope(Canvas&);
     void drawStatus(Canvas&);
     void drawBrowser(Canvas&);
+    void drawStats(Canvas&, Rect);
+    void drawItems(Canvas&, Rect, double y);
     void drawList(Canvas&, Rect in);
     void drawInfo(Canvas&, Rect in);
     void drawServerSetup(Canvas&, Rect in);

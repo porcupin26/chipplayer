@@ -2,7 +2,7 @@
 
 ChipPlayer can list, search and play tunes from any server that follows this document. The user enters the server's address and, if it needs one, a token. `openapi.yaml` describes the same API for tools.
 
-Everything is an HTTP `GET` that answers with JSON in UTF-8, except for the tune files themselves. The player never writes to a server.
+Everything is an HTTP `GET` that answers with JSON in UTF-8, except for the tune files themselves. The player never writes to a server; at most it says that a tune was played, if the server keeps statistics.
 
 ## Address
 
@@ -13,6 +13,9 @@ The user enters a base address such as `https://tunes.example.org` or `http://19
 | `GET {base}/v1/info` | what the server is |
 | `GET {base}/v1/browse?path=…` | one folder |
 | `GET {base}/v1/search?q=…` | tunes that match, optional |
+| `GET {base}/v1/stats?list=…` | what is played most, optional |
+| `GET {base}/v1/random` | a tune of the server's choice, optional |
+| `GET {base}/v1/played?file=…` | nothing: the player reports a play, optional |
 | any address given in a tune's `files` | the file |
 
 ## Token
@@ -52,6 +55,8 @@ The player asks for this first, to see that it talks to a tune server.
 | `search` | boolean | `true` when `/v1/search` exists. Without it the player shows no search field. |
 | `filters` | array of strings | Where a search can look: any of `title` and `author`. The player shows a button for each, to turn on and off. Leave it out if the server does not know `in`. |
 | `formats` | array | What a search can be limited to, for a list in which the user ticks one or more. Each has a `name`, without commas, and may have a `detail` to show beside it. Leave it out if the server does not know `format`. |
+| `stats` | array of strings | The lists that `/v1/stats` has: any of `top`, `rising`, `composers` and `machines`. With one or more of them the player also reports plays. |
+| `random` | boolean | `true` when `/v1/random` exists |
 
 ## `GET /v1/browse`
 
@@ -133,6 +138,24 @@ The player skips entries whose `type` it does not know, and ignores fields it do
 | `cursor` | as in `/v1/browse` |
 
 It answers like `/v1/browse`. Folders are allowed among the results.
+
+## `GET /v1/stats`
+
+For the player's STATS tab. It answers like `/v1/browse`, and each entry may have a number `plays`.
+
+| Parameter | |
+| --- | --- |
+| `list` | `top`: tunes, the most played first. `rising`: those played more than the week before. `composers` and `machines`: folders. |
+| `period` | `day`, `week`, `month` or `all`; not for `rising` |
+| `of` | Only with `top`: the `path` of a folder from `composers` or `machines`, for the tunes behind it |
+
+## `GET /v1/random`
+
+One tune, in a list like that of `/v1/browse`. The answer must not be cached.
+
+## `GET /v1/played`
+
+The player asks for this once somebody has listened to a tune for half a minute, or to nine tenths of a shorter one, unless the user has switched it off under INFO. `file` is the `url` of the tune's first file, as the server gave it. The answer does not matter. Tunes that are not from the server are never reported.
 
 ## Files
 

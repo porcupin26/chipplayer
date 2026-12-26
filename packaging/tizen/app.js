@@ -74,6 +74,8 @@
 
   var page = {
     kept: function () { return localStorage.getItem('settings') || ''; },
+    keptMine: function () { return localStorage.getItem('mine') || ''; },
+    keepMine: function (text) { try { localStorage.setItem('mine', text); } catch (e) { /* full, or not allowed */ } },
     keep: function (text) { try { localStorage.setItem('settings', text); } catch (e) { /* full, or not allowed */ } },
     typing: function (on, text, secret) {
       if (!on) { if (typing) { typing = false; input.blur(); input.parentNode.style.display = 'none'; } return; }

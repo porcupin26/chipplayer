@@ -26,6 +26,8 @@ int main(int argc, char** argv) {
     CHECK(readInfo(R"({"api": "chipplayer", "version": 1, "name": "X", "search": true})", info, error) && info.name == "X" && info.search && info.filters.empty());
     CHECK(readInfo(R"({"api": "chipplayer", "version": 1, "search": true, "filters": ["author", "mood", 3, "title"], "formats": [{"name": "SID", "detail": "C64"}, {"name": "a,b"}, 4, {"name": "MOD"}]})", info, error));
     CHECK(info.filters == std::vector<std::string>({"title", "author"}) && info.formats.size() == 2 && info.formats[0].detail == "C64" && info.formats[1].name == "MOD");
+    CHECK(info.stats.empty() && !info.random && readInfo(R"({"api": "chipplayer", "version": 1, "stats": ["machines", 5, "moods", "top"], "random": true})", info, error) && info.stats == std::vector<std::string>({"top", "machines"}) && info.random);
+    { Listing s; CHECK(readListing(R"({"entries": [{"type": "folder", "name": "C64", "path": "machine/C64", "plays": 7}, {"type": "tune", "name": "A", "plays": -4, "files": [{"name": "a.sid", "url": "a"}]}]})", s, error) && s.entries.size() == 2 && s.entries[0].plays == 7 && s.entries[1].plays == 0); }
     CHECK(!readInfo(R"({"api": "chipplayer", "version": 2})", info, error) && !readInfo("<html>", info, error));
     Listing l;
     CHECK(readListing(R"({"path": "", "next": "p2", "later": 1, "entries": [

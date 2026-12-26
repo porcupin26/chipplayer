@@ -41,6 +41,33 @@ paths:
       responses:
         "200": { $ref: "#/components/responses/Listing" }
         default: { $ref: "#/components/responses/Error" }
+  /v1/stats:
+    get:
+      operationId: stats
+      summary: What is played most. Only when info names the list.
+      parameters:
+        - { name: list, in: query, required: true, schema: { type: string, enum: [top, rising, composers, machines] } }
+        - { name: period, in: query, schema: { type: string, enum: [day, week, month, all], default: all } }
+        - { name: of, in: query, description: "Only with top: the path of a folder from composers or machines", schema: { type: string } }
+      responses:
+        "200": { $ref: "#/components/responses/Listing" }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/random:
+    get:
+      operationId: random
+      summary: A tune of the server's choice. Only when info says so.
+      responses:
+        "200": { $ref: "#/components/responses/Listing" }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/played:
+    get:
+      operationId: played
+      summary: The player reports that somebody has listened to a tune
+      parameters:
+        - { name: file, in: query, required: true, description: The url of its first file as the server gave it, schema: { type: string } }
+      responses:
+        "204": { description: Counted }
+        default: { $ref: "#/components/responses/Error" }
 components:
   securitySchemes:
     token: { type: http, scheme: bearer }
@@ -64,6 +91,8 @@ components:
         search: { type: boolean, default: false }
         filters: { type: array, description: What a search can be limited to, items: { type: string, enum: [title, author] } }
         formats: { type: array, description: What a search can be limited to, items: { type: object, required: [name], properties: { name: { type: string }, detail: { type: string } } } }
+        stats: { type: array, description: The lists that /v1/stats has, items: { type: string, enum: [top, rising, composers, machines] } }
+        random: { type: boolean, default: false }
     Listing:
       type: object
       required: [entries]
@@ -86,6 +115,7 @@ components:
         type: { type: string, enum: [folder] }
         name: { type: string, minLength: 1 }
         path: { type: string, minLength: 1 }
+        plays: { type: integer, minimum: 0 }
     Tune:
       type: object
       required: [type, files]
@@ -96,6 +126,7 @@ components:
         author: { type: string }
         format: { type: string }
         songs: { type: integer, minimum: 1, default: 1 }
+        plays: { type: integer, minimum: 0, description: In the statistics }
         lengths:
           type: array
           description: Seconds for each song; 0 where it is not known

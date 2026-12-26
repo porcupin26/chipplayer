@@ -106,6 +106,10 @@ bool readInfo(const std::string& json, ServerInfo& info, std::string& error) {
         const auto name = core::cleanUtf8(f["name"].text());
         if (!name.empty() && name.find(',') == std::string::npos && info.formats.size() < 200) info.formats.push_back({name, core::cleanUtf8(f["detail"].text())});
     }
+    info.stats.clear();
+    for (const char* known : {"top", "rising", "composers", "machines"})
+        for (const auto& s : j["stats"].items) if (s.text() == known) { info.stats.push_back(known); break; }
+    info.random = j["random"].truth();
     return true;
 }
 
@@ -116,6 +120,7 @@ bool readListing(const std::string& json, Listing& out, std::string& error) {
         if (out.entries.size() >= mostEntries) break;
         Entry x;
         x.name = core::cleanUtf8(e["name"].text());
+        x.plays = int(std::clamp(e["plays"].num(0), 0., 1e9));
         if (e["type"].text() == "folder") {
             x.folder = true;
             x.path = e["path"].text();
@@ -142,6 +147,8 @@ bool readListing(const std::string& json, Listing& out, std::string& error) {
 Server::~Server() {
     drop(list);
     drop(tune);
+    drop(numbers);
+    drop(note);
     for (auto& t : old) if (t->thread.joinable()) t->thread.join();
 }
 void Server::drop(std::unique_ptr<Task>& slot) {
@@ -158,6 +165,7 @@ std::string cleanToken(const std::string& secret) {
 void Server::configure(const std::string& address, const std::string& secret) {
     drop(list);
     drop(tune);
+    drop(numbers);
     base = address;
     token = cleanToken(secret);
 }
@@ -231,13 +239,36 @@ void Server::fetch(const Entry& entry) {
     });
 }
 
+void Server::stats(const std::string& kind, const std::string& period, const std::string& of) {
+    auto url = base + "/v1/stats?list=" + escaped(kind);
+    if (!period.empty()) url += "&period=" + escaped(period);
+    if (!of.empty()) url += "&of=" + escaped(of);
+    start(numbers, [url, base = base, token = token](Event& e, const std::atomic<bool>& cancel) {
+        const auto r = load(url, base, token, longestAnswer, cancel);
+        e.error = trouble(r);
+        e.type = e.error.empty() && readListing(std::string(r.body.begin(), r.body.end()), e.listing, e.error) ? Event::Counted : Event::CountFailed;
+    });
+}
+void Server::cancelStats() { drop(numbers); }
+void Server::random() {
+    start(numbers, [base = base, token = token](Event& e, const std::atomic<bool>& cancel) {
+        const auto r = load(base + "/v1/random", base, token, longestAnswer, cancel);
+        e.error = trouble(r);
+        e.type = e.error.empty() && readListing(std::string(r.body.begin(), r.body.end()), e.listing, e.error) ? Event::Chosen : Event::CountFailed;
+    });
+}
+void Server::report(const std::string& file) {
+    start(note, [file, base = base, token = token](Event&, const std::atomic<bool>& cancel) { load(base + "/v1/played?file=" + escaped(file), base, token, 1 << 16, cancel); });
+}
+
 bool Server::poll(Event& out) {
+    if (note && note->done) { note->thread.join(); note.reset(); }
     old.erase(std::remove_if(old.begin(), old.end(), [](auto& t) {
         if (!t->done) return false;
         t->thread.join();
         return true;
     }), old.end());
-    for (auto* slot : {&list, &tune}) {
+    for (auto* slot : {&list, &tune, &numbers}) {
         if (!*slot || !(*slot)->done) continue;
         (*slot)->thread.join();
         out = std::move((*slot)->result);

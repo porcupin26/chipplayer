@@ -25,6 +25,8 @@
       return text || JSON.stringify({ server: location.origin, bundle: '/' });
     },
     keep(text) { try { localStorage.setItem('settings', text); } catch { /* full, or not allowed */ } },
+    keptMine() { try { return localStorage.getItem('mine') || ''; } catch { return ''; } }, // what was played here, for STATS
+    keepMine(text) { try { localStorage.setItem('mine', text); } catch { /* full, or not allowed */ } },
     // Where the list was, for a page that is loaded again. It is kept as long as the tab is.
     place(text) { try { sessionStorage.setItem('place', text); } catch { /* not allowed here */ } },
     placed() { try { return sessionStorage.getItem('place') || ''; } catch { return ''; } },
