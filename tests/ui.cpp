@@ -235,6 +235,8 @@ int main(int argc, char** argv) {
         { // a short tune that was asked for plays, and is not left out like a sound effect
             const auto brief = tunes::psg();
             for (const char* f : {"short 1.psg", "short 2.psg", "short 3.psg"}) CHECK(core::writeFile(folder / "sub" / f, brief.data(), brief.size()));
+            app.setSkipShort(true);
+            app.setRepeat(ui::App::Repeat::Off);
             app.open({folder / "sub" / "short 1.psg", folder / "sub" / "short 2.psg", folder / "sub" / "short 3.psg"});
             CHECK(wait(app, [&] { return player.current() && player.current()->format == "AY-3-8910" && player.current()->complete; }));
             CHECK(!wait(app, [&] { return app.current().name != "short 1"; }, .3));
