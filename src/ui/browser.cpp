@@ -44,15 +44,30 @@ double App::drawField(Canvas& c, Rect r, Field f, const std::string& hint) {
     c.fill(r, t.dark);
     c.frame(r, 0, active ? t.bright : t.border, active ? 2 : 1);
     const Rect inner{r.x + 7, r.y, r.w - 14, r.h};
+    const auto wide = [](const std::string& s) { return Canvas::textWidth(s, 12, Font::Mono); };
+    const auto inside = [&](size_t i) { return i < text.size() && (static_cast<unsigned char>(text[i]) & 0xc0) == 0x80; };
+    const auto next = [&](size_t i) { do ++i; while (inside(i)); return i; };
+    size_t from = 0;                            // a long text is moved so that the cursor stays in sight
     if (text.empty() && !active) c.text(inner, hint, 12, Color(t.text, .6f), Font::Mono);
     else {
-        // The end is what is being typed, so it stays in sight.
-        std::string cursor = active ? "\xe2\x96\xa0" : "";
-        while (active && text.size() > 4 && Canvas::textWidth(text + cursor, 12, Font::Mono) > inner.w) { text.erase(0, 1); while (!text.empty() && (static_cast<unsigned char>(text[0]) & 0xc0) == 0x80) text.erase(0, 1); }
-        if (active && fresh && !text.empty()) c.fill({inner.x, r.y + 4, std::min(inner.w, Canvas::textWidth(text, 12, Font::Mono)), r.h - 8}, Color(t.border, .6f));
-        c.text(inner, text + cursor, 12, t.bright, Font::Mono);
+        const size_t here = std::min(caret, text.size());
+        if (active) while (from < here && wide(text.substr(from, here - from)) > inner.w - 9) from = next(from);
+        std::string seen = text.substr(from);
+        if (active) while (!seen.empty() && wide(seen) > inner.w) { while (seen.size() > 1 && (static_cast<unsigned char>(seen.back()) & 0xc0) == 0x80) seen.pop_back(); seen.pop_back(); }
+        if (active && fresh && !text.empty()) c.fill({inner.x, r.y + 4, std::min(inner.w, wide(seen)), r.h - 8}, Color(t.border, .6f));
+        c.text(inner, seen, 12, t.bright, Font::Mono);
+        if (active && !fresh) c.fill({inner.x + wide(text.substr(from, here - from)), r.y + r.h / 2 - 7, here < text.size() ? 2. : 7., 14}, t.bright); // a block at the end, a line in between
     }
-    buttons.push_back({r, [this, f] { setFocus(f); }});
+    buttons.push_back({r, [this, f, text, from, left = inner.x, wide] {
+        const auto next = [&](size_t i) { do ++i; while (i < text.size() && (static_cast<unsigned char>(text[i]) & 0xc0) == 0x80); return i; };
+        const bool there = focus == f;
+        setFocus(f);
+        if (there) fresh = false;
+        size_t at = std::min(from, text.size()); // to where it was pressed
+        for (; at < text.size(); at = std::min(next(at), text.size())) if (left + wide(text.substr(from, at - from)) + wide(text.substr(at, next(at) - at)) / 2 > down.x) break;
+        caret = at;
+        touchUp();
+    }});
     return r.bottom();
 }
 

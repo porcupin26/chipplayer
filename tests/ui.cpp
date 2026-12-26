@@ -258,6 +258,22 @@ int main(int argc, char** argv) {
             app.tick(now());
             CHECK(wait(app, [&] { return player.current() && player.current()->machine == player::Machine::Amiga; }) && corner() == amiga);
         }
+        { // a search can be corrected where the mistake is
+            ui::App typing(desk, player, folder / "typing.json");
+            typing.connect("127.0.0.1:9", "");
+            typing.setSearch("comando");
+            CHECK(typing.text() == "comando");
+            for (int i = 0; i < 4; ++i) typing.key(ui::Key::Left);
+            typing.type("m");
+            CHECK(typing.text() == "commando");
+            typing.key(ui::Key::Home); typing.type("\xc3\xa9 "); typing.key(ui::Key::Left); typing.key(ui::Key::Backspace);
+            CHECK(typing.text() == " commando");
+            typing.key(ui::Key::Delete); typing.key(ui::Key::End); typing.type("s");
+            CHECK(typing.text() == "commandos");
+            typing.key(ui::Key::Backspace); typing.key(ui::Key::SelectAll); typing.type("x");
+            CHECK(typing.text() == "x");
+            typing.key(ui::Key::Escape);
+        }
         { // MINE counts what was heard, once each time it is played, and remembers it
             std::vector<float> out(2 * 4800);
             double t = now();

@@ -701,6 +701,7 @@ bool App::back() {
 
 void App::fill(const std::string& s) {
     if (auto* text = fieldText()) *text = core::cleanUtf8(s).substr(0, 1000);
+    caret = std::string::npos;
     fresh = false;
     touchUp();
 }
@@ -878,7 +879,8 @@ std::string* App::fieldText() {
 void App::setFocus(Field f) {
     if (f == focus) return;
     focus = f;
-    fresh = f != Field::None;
+    fresh = f == Field::Address || f == Field::Token; // those are mostly replaced as a whole, a search is mostly corrected
+    caret = std::string::npos;                  // at the end
     platform.typing(f != Field::None, {browser.x * unit, browser.y * unit, browser.w * unit, 120 * unit},
                     f == Field::Token ? Platform::Text::Secret : f == Field::Address ? Platform::Text::Exact : Platform::Text::Words);
     touchUp();
@@ -888,12 +890,18 @@ void App::type(const std::string& s) {
     if (!text) return;
     if (fresh) text->clear();
     fresh = false;
+    caret = std::min(caret, text->size());
     const auto clean = core::cleanUtf8(s);
-    if (text->size() + clean.size() <= 1000) *text += clean;
+    if (text->size() + clean.size() <= 1000) { text->insert(caret, clean); caret += clean.size(); }
     touchUp();
 }
 void App::key(Key k) {
     if (auto* text = fieldText()) {
+        caret = std::min(caret, text->size());
+        const auto inside = [&](size_t at) { return at < text->size() && (static_cast<unsigned char>((*text)[at]) & 0xc0) == 0x80; }; // of a letter
+        const auto before = [&](size_t at) { if (at) --at; while (at && inside(at)) --at; return at; };
+        const auto after = [&](size_t at) { if (at < text->size()) ++at; while (inside(at)) ++at; return at; };
+        const auto go = [&](size_t to) { caret = to; fresh = false; };
         switch (k) {
         case Key::Enter:
             if (focus == Field::Search) doSearch();
@@ -901,11 +909,15 @@ void App::key(Key k) {
             break;
         case Key::Escape: setFocus(Field::None); break;
         case Key::Backspace:
-            if (fresh) text->clear();
-            while (!text->empty() && (static_cast<unsigned char>(text->back()) & 0xc0) == 0x80) text->pop_back();
-            if (!text->empty()) text->pop_back();
-            fresh = false;
+        case Key::Delete:
+            if (fresh) { text->clear(); go(0); }
+            else if (k == Key::Backspace) { const size_t to = before(caret); text->erase(to, caret - to); go(to); }
+            else text->erase(caret, after(caret) - caret);
             break;
+        case Key::Left: go(fresh ? 0 : before(caret)); break;
+        case Key::Right: go(fresh ? text->size() : after(caret)); break;
+        case Key::Home: case Key::Up: go(0); break;
+        case Key::End: case Key::Down: go(text->size()); break;
         case Key::Paste: type(platform.clipboard()); break;
         case Key::SelectAll: fresh = true; break;
         case Key::Tab: if (focus != Field::Search) setFocus(focus == Field::Address ? Field::Token : Field::Address); break;
@@ -922,10 +934,12 @@ void App::key(Key k) {
     case Key::Down: settings.volume = std::max(0., settings.volume - .05); changed(); break;
     case Key::PageUp: listScroll -= listArea.h; break;
     case Key::PageDown: listScroll += listArea.h; break;
+    case Key::Home: listScroll = 0; break;
+    case Key::End: listScroll = listHeight; break; // drawing keeps it in bounds
     case Key::Next: step(1); break;
     case Key::Previous: step(-1); break;
     case Key::Tab:
-        tab = Tab((int(tab) + 1) % 3);
+        tab = Tab((int(tab) + 1) % 4);
         refresh();
         break;
     default: break;

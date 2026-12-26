@@ -48,7 +48,7 @@ public:
     virtual void playing(bool on, const std::string& title) = 0;
 };
 
-enum class Key { Enter, Escape, Backspace, Space, Left, Right, Up, Down, PageUp, PageDown, Next, Previous, Paste, SelectAll, Tab };
+enum class Key { Enter, Escape, Backspace, Space, Left, Right, Up, Down, PageUp, PageDown, Next, Previous, Paste, SelectAll, Tab, Home, End, Delete };
 
 class App {
 public:
@@ -89,6 +89,7 @@ public:
     void showPlayer() { page = Page::Player; dirty = true; }
     void connect(const std::string& address, const std::string& token);
     int rows() const { return int(items.size()); }
+    void setSearch(const std::string& s) { search = s; setFocus(Field::Search); }
     int playsOf(int row) const { return std::atoi(items[size_t(row)].plays.c_str()); }
     void choose(int row);
     bool idle() const { return !server.listing() && !server.fetching() && !player.loading(); }
@@ -233,7 +234,8 @@ private:
     double behindScroll = 0;
     int behindRow = -1;
     std::string pickedBefore;
-    bool fresh = false;                         // typing replaces the text
+    bool fresh = false;                         // all of the text is marked: typing replaces it
+    size_t caret = 0;                           // the byte in the text before which typing goes in
     std::string message;
     double messageUntil = 0;
 

@@ -2,7 +2,7 @@
 (async () => {
   'use strict';
   const AHEAD = 4096, RING = 1 << 14, MOST_PIXELS = 3e6;
-  const KEYS = { Enter: 0, Escape: 1, Backspace: 2, ' ': 3, ArrowLeft: 4, ArrowRight: 5, ArrowUp: 6, ArrowDown: 7, PageUp: 8, PageDown: 9, Tab: 14, MediaPlayPause: 3, MediaTrackNext: 10, MediaTrackPrevious: 11 };
+  const KEYS = { Enter: 0, Escape: 1, Backspace: 2, ' ': 3, ArrowLeft: 4, ArrowRight: 5, ArrowUp: 6, ArrowDown: 7, PageUp: 8, PageDown: 9, Tab: 14, Home: 15, End: 16, Delete: 17, MediaPlayPause: 3, MediaTrackNext: 10, MediaTrackPrevious: 11 };
   const $ = (id) => document.getElementById(id);
   const canvas = $('screen'), field = $('field'), files = $('files');
   const touch = matchMedia('(pointer: coarse)').matches;
@@ -38,6 +38,7 @@
       field.type = secret ? 'password' : 'text';
       field.value = text;
       field.focus();
+      field.setSelectionRange(text.length, text.length); // to go on or to correct it, not to begin anew
     },
     title: '', file: '', on: false,
     playing(on, title, file) {

@@ -414,6 +414,9 @@ int main(int argc, char** argv) {
                     case SDLK_PAGEUP: app.key(ui::Key::PageUp); break;
                     case SDLK_PAGEDOWN: app.key(ui::Key::PageDown); break;
                     case SDLK_TAB: app.key(ui::Key::Tab); break;
+                    case SDLK_HOME: app.key(ui::Key::Home); break;
+                    case SDLK_END: app.key(ui::Key::End); break;
+                    case SDLK_DELETE: app.key(ui::Key::Delete); break;
                     case SDLK_MEDIA_PLAY_PAUSE: if (!e.key.repeat && !text) app.key(ui::Key::Space); break;
                     case SDLK_MEDIA_PLAY: app.play(true); break;
                     case SDLK_MEDIA_PAUSE: case SDLK_MEDIA_STOP: app.play(false); break;
