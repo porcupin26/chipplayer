@@ -25,6 +25,9 @@
       return text || JSON.stringify({ server: location.origin, bundle: '/' });
     },
     keep(text) { try { localStorage.setItem('settings', text); } catch { /* full, or not allowed */ } },
+    // Where the list was, for a page that is loaded again. It is kept as long as the tab is.
+    place(text) { try { sessionStorage.setItem('place', text); } catch { /* not allowed here */ } },
+    placed() { try { return sessionStorage.getItem('place') || ''; } catch { return ''; } },
     typing(on, text, secret) {
       if (!touch) return;                          // keys arrive by themselves
       typing = !!on;
@@ -123,6 +126,7 @@
   setInterval(() => { if (document.hidden) player._app_tick(seconds()); }, 500);
   setInterval(() => player._app_save(), 10000);
   document.addEventListener('visibilitychange', () => { if (document.hidden) player._app_save(); });
+  addEventListener('pagehide', () => player._app_save());
   let later = 0;
   addEventListener('resize', () => { clearTimeout(later); later = setTimeout(() => { if (typing) return; measure(); player._app_resize(width, height, ratio); }, 80); });
 

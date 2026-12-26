@@ -114,6 +114,8 @@ public:
     Canvas cover(int size);             // a picture of the machine that plays
     const std::filesystem::path& ownTunes() const { return library; }
     std::string serverAddress() const { return server.address(); }
+    std::string place() const;          // where the server's list is, for somebody who comes back
+    void returnTo(const std::string& place); // before the server has answered
     // One more button beside those of the player, for something that goes with the tune. Without a label there is none.
     void offer(std::string label, std::function<void()> action = {}) { if (label != offered || action) { offered = std::move(label); accept = std::move(action); touchUp(); } }
     Rect stage() const;                 // where the voices and the notes are, for whatever is to be shown instead
@@ -182,6 +184,8 @@ private:
     std::string bundle;                         // the folder of bundled tunes on show, "/" for its top, or empty
     std::string serverPath, serverQuery, serverMore, token, secret;
     std::vector<std::string> serverBack;
+    std::string wanted;                         // see returnTo()
+    double wantedScroll = -1;                   // while that is on its way
     net::ServerInfo info;
     bool connected = false, setup = false, removing = false;
     double listScroll = 0;
@@ -272,6 +276,7 @@ private:
     void refresh();
     void listLocal(const std::filesystem::path&);
     void listBundle(const std::string&);
+    void goBack();
     void listServer(const std::string& path);
     void doSearch();
     bool filtered(const std::string& filter) const { return ("," + searchIn + ",").find("," + filter + ",") != std::string::npos; }

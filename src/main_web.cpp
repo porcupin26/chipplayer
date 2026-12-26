@@ -11,6 +11,8 @@
 
 EM_JS(void, page_typing, (int on, const char* text, int secret, double x, double y, double w, double h), { Module.page.typing(on, UTF8ToString(text), secret, x, y, w, h); });
 EM_JS(void, page_keep, (const char* settings), { Module.page.keep(UTF8ToString(settings)); });
+EM_JS(void, page_place, (const char* place), { if (Module.page.place) Module.page.place(UTF8ToString(place)); });
+EM_JS(char*, page_placed, (), { var s = Module.page.placed ? Module.page.placed() : "", n = lengthBytesUTF8(s) + 1, p = _malloc(n); stringToUTF8(s, p, n); return p; });
 EM_JS(void, page_playing, (int on, const char* title, const char* file), { if (Module.page.playing) Module.page.playing(on, UTF8ToString(title), UTF8ToString(file)); });
 EM_JS(void, page_accept, (), { if (Module.page.accept) Module.page.accept(); });
 EM_JS(void, page_open_files, (), { if (Module.page.openFiles) Module.page.openFiles(); });
@@ -71,6 +73,9 @@ EMSCRIPTEN_KEEPALIVE void* app_start(int width, int height, double scale, double
     tunes->prepare(rate);
     page.app = new ui::App(page, *tunes, settingsFile, kind == Television ? std::filesystem::path() : library, kind == Touch);
     if (kind != Television) page.app->show(ui::App::Tab::Server);
+    char* placed = page_placed();
+    page.app->returnTo(placed);
+    std::free(placed);
     page.app->resize(width, height, scale);
     std::thread(sound, ahead).detach();
     return &ring;
@@ -121,6 +126,7 @@ EMSCRIPTEN_KEEPALIVE void app_open_added() {
 
 EMSCRIPTEN_KEEPALIVE void app_save() {
     page.app->save();
+    page_place(page.app->place().c_str());
     const auto data = core::readFile(settingsFile, 1 << 20);
     const std::string now(data.begin(), data.end());
     if (now != saved) page_keep((saved = now).c_str());

@@ -200,11 +200,15 @@ bool App::tick(double now) {
             connected = true;
             setup = false;
             save();
-            listServer("");
+            goBack();
             break;
         case net::Server::Event::Listed: takeListing(e.listing); break;
         case net::Server::Event::Fetched: player.open(e.source); break;
-        case net::Server::Event::ListFailed: if (!connected) setup = true; say(e.error); break;
+        case net::Server::Event::ListFailed:
+            if (!connected) setup = true;
+            if (std::exchange(wantedScroll, -1) >= 0) { clearSearch(); serverBack.clear(); listServer(""); break; } // that folder is gone
+            say(e.error);
+            break;
         case net::Server::Event::FetchFailed: trouble = e.error; say(e.error); break;
         }
         touchUp();
@@ -352,7 +356,34 @@ void App::connect(const std::string& where, const std::string& with) {
     server.connect();
     touchUp();
 }
+std::string App::place() const {
+    if (!connected) return wanted;
+    auto j = core::Json::object();
+    auto back = core::Json::array();
+    for (const auto& b : serverBack) back.items.push_back(b);
+    j.set("server", server.address()).set("path", serverPath).set("back", back).set("scroll", wantedScroll >= 0 ? wantedScroll : picking ? behindScroll : tab == Tab::Server ? listScroll : 0.);
+    if (serverFound) j.set("found", true).set("query", serverQuery).set("in", serverIn).set("formats", serverFormats);
+    return j.dump();
+}
+void App::returnTo(const std::string& place) { wanted = place; }
+void App::goBack() {
+    core::Json j;
+    if (!core::Json::parse(std::exchange(wanted, {}), j) || j["server"].text() != server.address()) { listServer(""); return; }
+    serverBack.clear();
+    for (const auto& b : j["back"].items) if (serverBack.size() < 100) serverBack.push_back(b.text());
+    if (j["found"].truth()) {
+        serverPath = j["path"].text();
+        search = j["query"].text();
+        searchIn = j["in"].text();
+        const auto list = "," + j["formats"].text() + ",";
+        formats.clear();
+        for (const auto& f : info.formats) if (list.find("," + f.name + ",") != std::string::npos) formats.push_back(f.name);
+        doSearch();
+    } else listServer(j["path"].text());
+    wantedScroll = std::clamp(j["scroll"].num(0), 0., 1e7);
+}
 void App::listServer(const std::string& path) {
+    wantedScroll = -1;
     leaveFormats();
     serverQuery.clear();
     serverFound = false;
@@ -360,6 +391,7 @@ void App::listServer(const std::string& path) {
     touchUp();
 }
 void App::doSearch() {
+    wantedScroll = -1;
     setFocus(Field::None);
     leaveFormats();
     while (!search.empty() && search.back() == ' ') search.pop_back();
@@ -436,7 +468,7 @@ void App::takeListing(const net::Listing& l) {
     serverIn = l.in;
     serverMore = l.next;
     if (tab != Tab::Server) return; // it is asked for again when the list is shown
-    if (!l.more) { items.clear(); listScroll = speed = 0; if (tv) listRow = 0; }
+    if (!l.more) { items.clear(); listScroll = std::max(0., std::exchange(wantedScroll, -1)); speed = 0; if (tv) listRow = 0; }
     while (!items.empty() && items.back().more) items.pop_back();
     if (!l.more && !l.found && !l.path.empty()) { Item i; i.name = ".."; i.folder = true; i.entry.folder = true; items.push_back(i); }
     for (const auto& e : l.entries) {
