@@ -187,7 +187,7 @@ void App::layout() {
 // --- time --------------------------------------------------------------------------------------
 
 bool App::tick(double now) {
-    const double passed = std::clamp(now - time, 0., .1);
+    const double elapsed = std::clamp(now - time, 0., .1);
     time = now;
 #ifdef CHIPPLAYER_GAMES
     gamesFound();
@@ -246,8 +246,8 @@ bool App::tick(double now) {
 
     // A list goes on for a while when it was thrown.
     if (!pressed && std::abs(speed) > 8) {
-        listScroll += speed * passed;
-        speed *= std::exp(-passed * 3.2);
+        listScroll += speed * elapsed;
+        speed *= std::exp(-elapsed * 3.2);
         touchUp();
     } else if (!pressed) speed = 0;
 

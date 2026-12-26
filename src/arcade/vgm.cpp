@@ -225,6 +225,7 @@ std::string readVgm(const std::vector<uint8_t>& d, Recording& r) {
     size_t writes = 0;
     const auto part = [&](int at, int second) { const int p = partOf[size_t(at)][size_t(second & 1)]; return p < 0 ? nullptr : &r.parts[size_t(p)]; };
     const auto put = [&](Part* p, uint16_t reg, uint16_t value) { if (p) { p->writes.push_back({time, Write::Register, reg, value}); ++writes; } };
+    for (auto& p : r.parts) if (p.kind == Kind::Nes) put(&p, 0x15, 15); // some were recorded after the game had switched its voices on
     struct Source { Part* part = nullptr; uint16_t reg = 0; uint8_t bank = 0, step = 1, base = 0; double rate = 0; };
     std::array<Source, 256> sources;
     std::array<std::vector<std::pair<uint32_t, uint32_t>>, 64> pieces; // of the banks

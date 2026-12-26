@@ -268,7 +268,7 @@ static void apu_triangle(nesapu_state *info, triangle_t *chan)
 
 	if (! chan->enabled || chan->Muted)
 	{
-		chan->output = 0;
+		if (chan->Muted) chan->output = 0; // ChipPlayer change: a triangle that ends stays where it is, as in the machine
 		return;
 	}
 
@@ -298,7 +298,6 @@ static void apu_triangle(nesapu_state *info, triangle_t *chan)
 
 	if (!(chan->linear_length && chan->vbl_length))
 	{
-		chan->output = 0;
 		return;
 	}
 
@@ -308,7 +307,6 @@ static void apu_triangle(nesapu_state *info, triangle_t *chan)
 	//if (freq < 2) /* inaudible */
 	if (freq < 4)
 	{
-		chan->output = 0;
 		return;
 	}
 

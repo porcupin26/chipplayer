@@ -299,6 +299,13 @@ int main() {
             CHECK(right < 1e-3 && loudness(v) > .01);
             p.mute(1, false);
         }
+        // The NES mixes its triangle as loud as a pulse
+        {
+            CHECK(load(p, source("test.vgm", tunes::vgmFor(0x84, 1789773, {0xb4, 0, 0xbf, 0xb4, 1, 8, 0xb4, 2, 253, 0xb4, 3, 8, 0xb4, 8, 0xff, 0xb4, 10, 126, 0xb4, 11, 8}))));
+            const auto alone = [&](int voice) { for (int c = 0; c < 5; ++c) p.mute(c, c != voice); p.seek(.1); play(p, .1); return loudness(play(p, .3)); };
+            const double pulse = alone(0), triangle = alone(2);
+            CHECK(pulse > .01 && triangle / pulse > .8 && triangle / pulse < 1.2);
+        }
         // Consoles, each with a program of its own
         for (int c = 0; c < 16; ++c) p.mute(c, false);
         for (const auto& [name, data, format, song] : {std::tuple{"test.nsf", tunes::nsf(), "NES", 1}, {"test.nsf", tunes::nsf(), "NES, RP2C33", 2}, {"test.gbs", tunes::gbs(), "Game Boy", 0}, {"test.hes", tunes::hes(), "HuC6280, PC Engine", 0},
@@ -370,6 +377,9 @@ int main() {
                 0x52, 0x50, 31, 0x52, 0x80, 15, 0x52, 0xa4, 0x24, 0x52, 0xa0, 0x3b, 0x52, 0x28, 0xf0})},
             {"YM3812", 9, 0, ar::Voice::Fm, tunes::vgmFor(0x50, 3579545, {0x5a, 0x20, 0x21, 0x5a, 0x23, 0x21, 0x5a, 0x40, 63, 0x5a, 0x43, 0, 0x5a, 0x60, 0xf0, 0x5a, 0x63, 0xf0, 0x5a, 0x80, 15, 0x5a, 0x83, 15, 0x5a, 0xa0, 0x44, 0x5a, 0xb0, 0x32})},
             {"AY-3-8910", 3, 1, ar::Voice::Pulse, tunes::vgmFor(0x74, 1789773, {0xa0, 7, 0x3d, 0xa0, 2, 254, 0xa0, 9, 15})},
+            {"NES", 5, 0, ar::Voice::Pulse, tunes::vgmFor(0x84, 1789773, {0xb4, 0, 0xbf, 0xb4, 1, 8, 0xb4, 2, 253, 0xb4, 3, 8})},
+            {"NES", 5, 0, ar::Voice::Pulse, tunes::vgmFor(0x84, 1789773, {0xb4, 0, 0xb0, 0xb4, 1, 8, 0xb4, 2, 253, 0xb4, 3, 8, 0x62, 0xb4, 0, 0xbf})},
+            {"NES", 5, 2, ar::Voice::Triangle, tunes::vgmFor(0x84, 1789773, {0xb4, 8, 0xff, 0xb4, 10, 126, 0xb4, 11, 8})},
             {"NES", 5, 0, ar::Voice::Pulse, tunes::vgmFor(0x84, 1789773, {0xb4, 0x15, 1, 0xb4, 0, 0xbf, 0xb4, 1, 8, 0xb4, 2, 253, 0xb4, 3, 8})},
             {"Game Boy", 4, 1, ar::Voice::Pulse, tunes::vgmFor(0x80, 4194304, {0xb3, 0x16, 0x80, 0xb3, 0x14, 0x77, 0xb3, 0x15, 0xff, 0xb3, 6, 0x80, 0xb3, 7, 0xf0, 0xb3, 8, 0xd6, 0xb3, 9, 0x86})},
         };

@@ -9,6 +9,7 @@
 #include <array>
 #include <cmath>
 #include <type_traits>
+#include <utility>
 #include <vector>
 #include "atariaudio/ym2149_tables.h"
 extern "C" {
@@ -353,9 +354,11 @@ public:
         by = float(1 - std::exp(-2 * 3.14159265 * 11000 / rate));
         chip = device_start_nesapu(uint32_t(std::lround(p.clock)), uint32_t(std::lround(rate)));
         if (chip) nesapu_set_rom(chip, memory.data());
+        if (chip) nesapu_set_options(chip, 2);  // mixed as in the machine, where the triangle is as strong as a pulse
+        slow = float(1 - std::exp(-2 * 3.14159265 * 37 / rate));
     }
     ~Nes() override { if (chip) device_stop_nesapu(chip); }
-    void reset() override { if (chip) device_reset_nesapu(chip); }
+    void reset() override { if (chip) device_reset_nesapu(chip); fresh = true; }
     void write(uint16_t reg, uint16_t wide) override {const auto value = uint8_t(wide);  if (chip && reg < 0x18) nes_apu_write(chip, uint8_t(reg), value); }
     void load(const Memory& m) override {
         for (size_t i = 0; i < m.data.size(); ++i) if (const size_t at = m.start + i; at < memory.size()) memory[at] = m.data[i];
@@ -364,11 +367,16 @@ public:
         if (!chip) return;
         DEV_SMPL l = 0, r = 0, *out[2] = {&l, &r};
         nes_apu_update(chip, 1, out);
-        soft += by * (float(l) - soft); // the machine's own output is as dull as this
-        left = right = int32_t(soft);
+        const float in = float(l) * 1.57f;      // a pulse is as loud then as in the other chips' scale
+        if (std::exchange(fresh, false)) soft = rest = in;
+        soft += by * (in - soft);               // the machine's own output is as dull as this
+        rest += slow * (soft - rest);           // and lets nothing through that stands still
+        left = right = int32_t(soft - rest);
     }
     void mute(uint32_t voices) override { if (chip) nesapu_set_mute_mask(chip, voices); }
 private:
+    float rest = 0, slow = 0;
+    bool fresh = true;
     std::vector<uint8_t> memory;
     void* chip = nullptr;
     float soft = 0, by = 1;

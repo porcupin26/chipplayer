@@ -367,7 +367,7 @@ struct Fading {
 
 class Nes final : public Reader {
 public:
-    explicit Nes(double c, int voices = 5) : clock(c), all(voices) {}
+    explicit Nes(double c, int voices = 5) : clock(c), all(voices) { for (auto& f : fade) f.left = 0; }
     int count() const override { return all; }
     void write(uint16_t reg, uint16_t wide) override {
         const auto value = uint8_t(wide);
@@ -375,7 +375,7 @@ public:
         static constexpr uint8_t lengths[32] = {10, 254, 20, 2, 40, 4, 80, 6, 160, 8, 60, 10, 14, 12, 26, 14, 12, 16, 24, 18, 48, 20, 96, 22, 192, 24, 72, 26, 16, 28, 32, 30};
         if (reg == 0x11 && value != r[reg]) moved = true;
         r[reg] = value;
-        if (reg == 0x15) { for (int v = 0; v < 4; ++v) if (!(value >> v & 1)) fade[size_t(v)].level = 0; if (value & 16) { strike(4); sample = ((r[0x13] << 4) + 1) * 8 / rate(); } else sample = 0; }
+        if (reg == 0x15) { for (int v = 0; v < 4; ++v) if (!(value >> v & 1)) fade[size_t(v)].level = fade[size_t(v)].left = 0; if (value & 16) { strike(4); sample = ((r[0x13] << 4) + 1) * 8 / rate(); } else sample = 0; }
         const int v = reg >> 2;
         if (v > 3) return;
         auto& f = fade[size_t(v)];
@@ -387,7 +387,7 @@ public:
             f.loops = steady;
             if (how & 16) f.level = how & 15;
         };
-        if ((reg & 3) == 0 && f.level > 0) shape();
+        if ((reg & 3) == 0 && (f.level > 0 || (v != 2 && how & 16 && f.left > 0))) shape(); // a note may come up from silence
         if ((reg & 3) == 3 && r[0x15] >> v & 1) {
             strike(v);
             f.level = 15;
