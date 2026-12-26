@@ -18,6 +18,7 @@
 	<key>UILaunchScreen</key><dict/>
 	<key>UIStatusBarStyle</key><string>UIStatusBarStyleLightContent</string>
 	<key>UIUserInterfaceStyle</key><string>Dark</string>
+	<key>UIApplicationSupportsIndirectInputEvents</key><true/>
 	<key>UIBackgroundModes</key><array><string>audio</string></array>
 	<!-- The player's tunes are to be seen in the Files app -->
 	<key>UIFileSharingEnabled</key><true/>

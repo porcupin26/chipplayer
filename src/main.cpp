@@ -349,6 +349,11 @@ int main(int argc, char** argv) {
         for (int i = 1; i < argc; ++i) if (argv[i][0] != '-') given.push_back(core::pathFromUtf8(argv[i])); // SDL gives UTF-8 on every system
 #endif
         if (!given.empty()) app.open(given);
+        for (int i = 1; i < argc; ++i) {         // for pictures of it, where nothing can press the buttons
+            const std::string a = argv[i];
+            if (a == "--show=player") app.showPlayer();
+            else if (a == "--show=server") app.show(ui::App::Tab::Server);
+        }
 
         SDL_Texture* texture = nullptr;
         ui::Rect usable;                         // without notches and system bars

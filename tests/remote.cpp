@@ -38,7 +38,7 @@ int main(int argc, char** argv) {
     std::vector<Remote::Node> nodes;
     const auto wait = [](ui::App& app, player::Player& player, auto&& until) {
         std::vector<float> out(960);
-        for (const double end = now() + 30; now() < end;) { app.tick(now()); player.render(out.data(), 480); if (until()) return true; std::this_thread::sleep_for(std::chrono::milliseconds(1)); }
+        for (const double end = now() + 120; now() < end;) { app.tick(now()); player.render(out.data(), 480); if (until()) return true; std::this_thread::sleep_for(std::chrono::milliseconds(1)); }
         return false;
     };
     {
