@@ -62,7 +62,7 @@ public:
 
     void open(std::shared_ptr<const Source>, int song = 0); // starts reading; the present song stops
     bool poll();                                            // true when a song or an error has arrived
-    bool loading() const { return busy && !song; }
+    bool loading() const;                                   // until poll() has brought the song, or the reason why not
     float progress() const { return state.done; }
     std::string takeError() { return std::exchange(error, {}); }
     std::shared_ptr<const Song> current() const { return song; }
@@ -88,7 +88,7 @@ private:
 
     std::thread worker;
     core::Progress state;
-    std::mutex handover;
+    mutable std::mutex handover;
     std::shared_ptr<Song> arrived;
     std::string failed;
     std::atomic<bool> busy{false};

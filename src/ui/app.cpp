@@ -228,8 +228,12 @@ bool App::tick(double now) {
         }
         if (!error.empty()) touchUp();
     }
-    if (shown != player.current()) {
-        const bool other = !shown || !player.current() || shown->title != player.current()->title;
+    // Until the next tune is there, the picture of the last one stays: an empty player in between would flash.
+    const bool coming = player.loading() || server.fetching();
+    if (!coming) comingSince = now;
+    if (shown && !player.current() && coming) between = true;
+    else if (shown != player.current()) {
+        const bool other = std::exchange(between, false) || !shown || !player.current() || shown->title != player.current()->title;
         // More of the same tune changes only what is drawn all the time.
         const bool more = !other && shown->song == player.current()->song && shown->length == player.current()->length && shown->channels.size() == player.current()->channels.size() && shown->rate == player.current()->rate;
         shown = player.current();
@@ -897,7 +901,7 @@ const Canvas& App::paint() {
         layout();
         drawBase(base);
     }
-    player.view(view);
+    if (player.current() || !shown) player.view(view);
     if (target >= 0) view.position = target;
     std::memcpy(screen.pixels(), base.pixels(), size_t(base.width()) * size_t(base.height()) * 4);
     drawLive(screen);

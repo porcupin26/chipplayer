@@ -108,6 +108,12 @@ void Player::open(std::shared_ptr<const Source> next, int number) {
     });
 }
 
+bool Player::loading() const {
+    if (song) return false;
+    if (busy) return true;                      // looked at first: what was read is there before this ends
+    std::lock_guard<std::mutex> guard(handover);
+    return arrived || !failed.empty();
+}
 bool Player::poll() {
     std::shared_ptr<const Song> s;
     {

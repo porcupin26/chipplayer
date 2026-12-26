@@ -219,6 +219,8 @@ private:
     std::string trouble;                        // with the one that should play
     player::View view;
     std::shared_ptr<const player::Song> shown;
+    bool between = false;                       // that one is gone, and the next one on its way
+    double comingSince = 0;
     bool wasPlaying = false;
     std::string offered;
     std::function<void()> accept;

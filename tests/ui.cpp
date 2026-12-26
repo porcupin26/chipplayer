@@ -242,6 +242,22 @@ int main(int argc, char** argv) {
             CHECK(!wait(app, [&] { return app.current().name != "short 1"; }, .3));
             for (const char* f : {"short 1.psg", "short 2.psg", "short 3.psg"}) fs::remove(folder / "sub" / f);
         }
+        { // from one tune to the next there is no picture of an empty player
+            app.open({folder / "test one.mod"});
+            CHECK(wait(app, [&] { return player.current() && player.current()->machine == player::Machine::Amiga && player.current()->complete; }));
+            app.resize(1320, 850, 1);
+            const auto corner = [&] { const auto& c = app.paint(); return c.pixels()[size_t(c.width()) * 84 + 16]; }; // the list's frame, in the machine's colour
+            const auto amiga = corner();
+            app.open({folder / "Two.sid"});
+            uint32_t other = amiga;
+            int early = 0;
+            CHECK(!player.current());
+            CHECK(wait(app, [&] { other = corner(); early += !player.current() && other != amiga; return player.current() != nullptr; }));
+            CHECK(early == 0 && corner() != amiga);
+            app.open({folder / "test one.mod"});
+            app.tick(now());
+            CHECK(wait(app, [&] { return player.current() && player.current()->machine == player::Machine::Amiga; }) && corner() == amiga);
+        }
         app.open({folder / "notes.txt"});
         CHECK(wait(app, [&] { return !app.status().empty(); }));
     }

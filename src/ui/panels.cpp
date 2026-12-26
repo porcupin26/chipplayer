@@ -850,7 +850,7 @@ void App::drawTransport(Canvas& c) {
     m = middle(a.next);
     c.fill({m.x + 4.5, m.y - 7, 2.5, 14}, ink);
     c.polygon({{m.x - 7, m.y - 7}, {m.x - 7, m.y + 7}, {m.x + 4, m.y}}, ink);
-    const bool on = player.playing();
+    const bool on = player.playing() || between;
     button(c, a.play, "", [this] { toggle(); }, on, t.voice[1]);
     m = middle(a.play);
     if (on) for (double x : {-7., 2.}) c.fill({m.x + x, m.y - 8, 5, 16}, 0x1a1714);
@@ -903,7 +903,7 @@ void App::drawTransportLive(Canvas& c) {
     const double y = a.line.y + a.line.h / 2;
     const Rect s{a.line.x, y - 4, a.line.w, 8};
     c.round(s, 4, t.groove);
-    if (player.loading() || server.fetching()) {
+    if ((player.loading() || server.fetching()) && (!shown || time - comingSince > .3)) {
         const double k = std::fmod(time * .7, 1.);
         c.setClip(s);
         c.round({s.x + (s.w * 1.3) * k - s.w * .3, s.y, s.w * .3, s.h}, 4, Color(t.text, .7f));
